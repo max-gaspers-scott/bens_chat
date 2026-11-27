@@ -428,11 +428,15 @@ pub struct Position {
     pub content: usize,
 }
 
-// name and passbe should  from env var
-pub struct Bot {}
+// password should  from env var
+pub struct Bot {
+    name: String,
+}
 
 // const BASE_URL: &str = "https://bens-chat.team-stingray.com";
-const BASE_URL: &str = "http://localhost:9821";
+pub const BASE_URL: &str = "http://localhost:9821";
+/// Username the bot logs in as (and joins chats as).
+pub const BOT_NAME: &str = "t0";
 #[derive(Deserialize)]
 struct LoginResponse {
     payload: LoginPayload,
@@ -443,10 +447,17 @@ struct LoginPayload {
     token: String,
     username: String,
 }
-async fn jwt() -> String {
+async fn jwt(name: &String) -> String {
+    login_token(name)
+}
+
+/// Logs in as [`BOT_NAME`] and returns the JWT for `Authorization: Bearer`.
+/// Uses a blocking client, so call it outside of an async runtime
+/// (or via `spawn_blocking`). Panics if login fails.
+pub fn login_token(name: &String) -> String {
     let url = format!("{BASE_URL}/auth/login");
     let payload = serde_json::json!({
-        "username": "t0",
+        "username": name,
         "password": "aaa",
     });
 
@@ -481,11 +492,14 @@ async fn jwt() -> String {
 }
 
 impl Bot {
-    pub async fn start<F>(respond: F)
+    pub fn new(name: String) -> Bot {
+        Bot { name }
+    }
+    pub async fn start<F>(&self, respond: F)
     where
         F: Fn(Message) -> SendMessage + Send + 'static,
     {
-        let token = jwt().await;
+        let token = jwt(&self.name).await;
         let callback = move |payload: Payload, _s: RawClient| {
             if let Payload::Text(values) = payload {
                 for v in values {
@@ -510,7 +524,7 @@ impl Bot {
             .namespace("/")
             .on("open", move |_, s: RawClient| {
                 // TODO: change hard coded name
-                if let Err(e) = s.emit("join_chats", json!("t0")) {
+                if let Err(e) = s.emit("join_chats", json!(BOT_NAME)) {
                     eprintln!("join failed: {e}");
                 }
             })
@@ -523,7 +537,7 @@ impl Bot {
         // pass mesage to fn
         // send back resulting messae to right chat
     }
-    pub fn no_responce<F>(udf: F)
+    pub fn no_responce<F>(&self, udf: F)
     where
         F: Fn(Message) + Send + 'static,
     {
@@ -542,7 +556,9 @@ impl Bot {
             .namespace("/")
             .on("open", move |_, s: RawClient| {
                 // TODO: change hard coded name
-                if let Err(e) = s.emit("join_chats", json!("t0")) {
+                if let Err(e) = s.emit("join_chats", json!(BOT_NAME)) {
+                    // using
+                    // &self.name couses liftime problems
                     eprintln!("join failed: {e}");
                 }
             })
@@ -566,6 +582,10 @@ mod tests {
             parent_id: msg.parent_id,
             content: msg.content,
         };
-        Bot::start(test_func);
+        // Bot::start(test_func);
+        let b = Bot::new(String::from("test"));
+        b.no_responce(|msg: Message| {
+            println!("msg: {}", msg.content);
+        })
     }
 }

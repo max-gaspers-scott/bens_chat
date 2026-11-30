@@ -307,9 +307,10 @@ impl Window {
             }
         }
         .unwrap();
-        let create_message = SendMessage::make_send_message_creater(chat_id, &login_stuff.username);
+        let create_message =
+            SendMessage::make_send_message_creater(chat_id, login_stuff.username.clone());
         loop {
-            let mut messages = get_and_show_msg(&login_stuff, &chat_id).await;
+            let mut messages = get_and_show_msg(login_stuff, &chat_id).await;
             println!("------------------");
             let message = get_input("your message: ");
             let input = str_to_comand(&message);

@@ -6,7 +6,7 @@ mod routes_serve;
 use axum::{
     Extension,
     http::{
-        HeaderValue, Method, StatusCode,
+        HeaderValue, Method, StatusCode, header,
         header::{AUTHORIZATION, CONTENT_TYPE},
     },
     response::{Html, IntoResponse},
@@ -135,16 +135,24 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let static_dir_path = std::path::PathBuf::from(&static_dir);
 
     let static_service = ServeDir::new(&static_dir)
-        .append_index_html_on_directories(true)
-        .not_found_service(service_fn(move |_req| {
+        .append_index_html_on_directories(false)
+        .fallback(service_fn(move |_req| {
             let index_path = static_dir_path.join("index.html");
             async move {
                 let response = match tokio::fs::read_to_string(&index_path).await {
-                    Ok(body) => (StatusCode::OK, Html(body)).into_response(),
+                    Ok(body) => {
+                        let mut response = (StatusCode::OK, Html(body)).into_response();
+                        response.headers_mut().insert(
+                            header::CACHE_CONTROL,
+                            HeaderValue::from_static("no-cache, must-revalidate"),
+                        );
+                        response
+                    }
                     Err(err) => {
                         let full_path = std::env::current_dir()
                             .map(|p| p.join(&index_path))
                             .unwrap_or(index_path.clone());
+
                         (
                             StatusCode::INTERNAL_SERVER_ERROR,
                             format!("Failed to read index.html at {:?}: {}", full_path, err),
@@ -152,7 +160,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
                             .into_response()
                     }
                 };
-                // Explicitly define the error type as Infallible.
+
                 Ok::<_, Infallible>(response)
             }
         }));

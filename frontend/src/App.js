@@ -189,6 +189,13 @@ function App() {
       }
     });
 
+    // Someone added us to a chat: the server already put this socket in the
+    // chat's room, so just refresh the list so the new chat shows up.
+    socket.on('added_to_chat', (participant) => {
+      console.log('Added to chat via socket:', participant);
+      window.dispatchEvent(new CustomEvent('refreshChats'));
+    });
+
     return () => {
       socket.disconnect();
     };

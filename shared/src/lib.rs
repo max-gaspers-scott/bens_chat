@@ -433,10 +433,9 @@ pub struct Bot {
     pub name: String,
 }
 
-// const BASE_URL: &str = "https://bens-chat.team-stingray.com";
-pub const BASE_URL: &str = "http://localhost:9821";
+const BASE_URL: &str = "https://bens-chat.team-stingray.com";
+// pub const BASE_URL: &str = "http://localhost:9821";
 /// Username the bot logs in as (and joins chats as).
-pub const BOT_NAME: &str = "t0";
 #[derive(Deserialize)]
 struct LoginResponse {
     payload: LoginPayload,

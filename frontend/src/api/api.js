@@ -147,7 +147,22 @@ export const api = {
         user_name,
       }),
     });
-    return response.json();
+    const result = await response.json();
+    if (result.res === 'success') return result;
+
+    // Turn the backend's status / database error into a readable message.
+    const detail = String(result.res || '');
+    let error;
+    if (response.status === 403) {
+      error = `You can't add people to a chat you're not in.`;
+    } else if (detail.includes('duplicate key')) {
+      error = `"${user_name}" is already in this chat.`;
+    } else if (detail.includes('foreign key')) {
+      error = `User "${user_name}" not found.`;
+    } else {
+      error = `Couldn't add "${user_name}" to the chat.`;
+    }
+    return { ...result, error };
   },
 
   // Get the chats (root messages) a user participates in

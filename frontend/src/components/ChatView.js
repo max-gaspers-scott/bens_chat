@@ -65,7 +65,7 @@ function StartDirectChatForm({ currentUser, onSelectChat }) {
       // Link the other participant
       const linkResult = await api.linkUserToChat(otherUsername, chat_id);
       if (linkResult.res !== 'success') {
-        throw new Error(`User "${otherUsername}" not found.`);
+        throw new Error(linkResult.error);
       }
 
       // Success

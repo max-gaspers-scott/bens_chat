@@ -46,11 +46,15 @@ function CreateChat({ currentUser, onChatCreated }) {
         .map((u) => u.trim())
         .filter((u) => u.length > 0);
 
+      const linkErrors = [];
       for (const username of usernameList) {
         const linkResult = await api.linkUserToChat(username, chat_id);
         if (linkResult.res !== 'success') {
-          setError(`User "${username}" not found, but chat was created.`);
+          linkErrors.push(linkResult.error);
         }
+      }
+      if (linkErrors.length > 0) {
+        setError(`Chat was created, but: ${linkErrors.join(' ')}`);
       }
 
       // Success - reset form and notify parent

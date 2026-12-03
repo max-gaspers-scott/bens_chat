@@ -1,6 +1,7 @@
 use axum::{
     Extension, Json, Router,
     extract::{self, Query},
+    http::StatusCode,
     middleware,
     routing::{get, post},
 };
@@ -313,6 +314,9 @@ pub async fn post_message(
                 let msg_id = message.unwrap().message_id;
                 let msg_val_clone = msg_val.clone();
                 let value = msg_val_clone.clone();
+                io.to(format!("user:{}", auth_user.username))
+                    .join(msg_id.to_string())
+                    .ok();
                 tokio::spawn(async move {
                     if let Ok(root_id) = get_root_chat_id(&pool_clone, msg_id).await {
                         io_clone
@@ -401,22 +405,64 @@ pub async fn post_chat(
     }
 }
 pub async fn post_chat_participant(
-    Extension(_auth_user): Extension<AuthUser>,
+    Extension(auth_user): Extension<AuthUser>,
+    Extension(io): Extension<SocketIo>,
     extract::State(pool): extract::State<PgPool>,
     Json(payload): Json<NewChatParticipant>,
-) -> Json<Value> {
-    // change hardcoded number of values
+) -> (StatusCode, Json<Value>) {
+    // Only someone who is already in the chat may add people to it.
+    let is_member = sqlx::query_scalar::<_, bool>(
+        "SELECT EXISTS (SELECT 1 FROM chat_participants WHERE chat_id = $1 AND user_name = $2)",
+    )
+    .bind(payload.chat_id)
+    .bind(&auth_user.username)
+    .fetch_one(&pool)
+    .await;
+
+    match is_member {
+        Ok(true) => {}
+        Ok(false) => {
+            return (
+                StatusCode::FORBIDDEN,
+                Json(json!({"res": "error: you are not a participant of this chat"})),
+            );
+        }
+        Err(e) => {
+            return (
+                StatusCode::INTERNAL_SERVER_ERROR,
+                Json(json!({"res": format!("error: {}", e)})),
+            );
+        }
+    }
+
     let query = "INSERT INTO chat_participants (chat_id, user_name) VALUES ($1, $2) RETURNING *";
 
-    let q = sqlx::query_as::<_, NewChatParticipant>(query)
+    let result = sqlx::query_as::<_, NewChatParticipant>(query)
         .bind(payload.chat_id)
-        .bind(payload.user_name);
-
-    let result = q.fetch_one(&pool).await;
+        .bind(&payload.user_name)
+        .fetch_one(&pool)
+        .await;
 
     match result {
-        Ok(value) => Json(json!({"res": "success", "data": value})),
-        Err(e) => Json(json!({"res": format!("error: {}", e)})),
+        Ok(value) => {
+            // Move every socket the added user has open into the chat's room,
+            // so they receive new_message events without reconnecting.
+            let user_room = format!("user:{}", value.user_name);
+            io.to(user_room.clone())
+                .join(value.chat_id.to_string())
+                .ok();
+            // Let their clients know so they can refresh the chat list.
+            io.to(user_room).emit("added_to_chat", &value).ok();
+
+            (
+                StatusCode::OK,
+                Json(json!({"res": "success", "data": value})),
+            )
+        }
+        Err(e) => (
+            StatusCode::BAD_REQUEST,
+            Json(json!({"res": format!("error: {}", e)})),
+        ),
     }
 }
 

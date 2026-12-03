@@ -1,9 +1,10 @@
-import { useEffect, useState, useCallback } from 'react';
+import { useEffect, useState, useCallback, useMemo } from 'react';
 import { api } from '../api/api';
 
 function ChatList({ currentUser, onSelectChat, selectedChatId }) {
   const [chats, setChats] = useState([]);
   const [loading, setLoading] = useState(true);
+  const [search, setSearch] = useState('');
 
   const loadChats = useCallback(async () => {
     if (!currentUser || !currentUser.username) {
@@ -37,6 +38,15 @@ function ChatList({ currentUser, onSelectChat, selectedChatId }) {
     return () => window.removeEventListener('refreshChats', handleRefresh);
   }, [loadChats]);
 
+  const chatName = (chat) =>
+    (chat.content && (chat.content.title || chat.content.text)) || 'Unnamed Chat';
+
+  const filteredChats = useMemo(() => {
+    const q = search.trim().toLowerCase();
+    if (!q) return chats;
+    return chats.filter((chat) => chatName(chat).toLowerCase().includes(q));
+  }, [chats, search]);
+
   if (loading) {
     return <div className="chat-list loading">Loading chats...</div>;
   }
@@ -48,14 +58,26 @@ function ChatList({ currentUser, onSelectChat, selectedChatId }) {
   return (
     <div className="chat-list">
       <h3>Your Chats</h3>
+      <div className="chat-search">
+        <input
+          type="search"
+          placeholder="Search chats..."
+          value={search}
+          onChange={(e) => setSearch(e.target.value)}
+          aria-label="Search chats"
+        />
+      </div>
+      {filteredChats.length === 0 && (
+        <div className="chat-search-empty">No chats match "{search.trim()}"</div>
+      )}
       <ul>
-        {chats.map((chat) => (
+        {filteredChats.map((chat) => (
           <li
             key={chat.message_id}
             className={selectedChatId === chat.message_id ? 'active' : ''}
             onClick={() => onSelectChat(chat.message_id)}
           >
-            {(chat.content && (chat.content.title || chat.content.text)) || 'Unnamed Chat'}
+            {chatName(chat)}
           </li>
         ))}
       </ul>

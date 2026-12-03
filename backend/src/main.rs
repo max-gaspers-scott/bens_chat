@@ -95,6 +95,9 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         s.on(
             "join_chats",
             move |s: SocketRef, Data(username): Data<String>| {
+                // Personal room so HTTP handlers can reach all of this user's sockets
+                // (e.g. post_chat_participant adds them to a new chat's room).
+                s.join(format!("user:{username}")).ok();
                 let pool = pool_clone.clone();
                 tokio::spawn(async move {
                     match sqlx::query_scalar::<_, Uuid>(

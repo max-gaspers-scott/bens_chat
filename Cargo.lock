@@ -714,9 +714,9 @@ dependencies = [
 
 [[package]]
 name = "cool_cli_input"
-version = "0.2.1"
+version = "0.2.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "e4af01c37fc50d91231705d1f2ccb8f539ab429ae750c73b5f8ba97833261cc6"
+checksum = "a6ae25373ceef25c07d2fa19adbbaf2059d9388571fa78d26094c01cba2179e1"
 dependencies = [
  "edit",
  "inquire",

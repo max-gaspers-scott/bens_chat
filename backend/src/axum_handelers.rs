@@ -1,9 +1,7 @@
 use axum::{
-    Extension, Json, Router,
+    Extension, Json,
     extract::{self, Query},
     http::StatusCode,
-    middleware,
-    routing::{get, post},
 };
 use bcrypt::{DEFAULT_COST, hash, verify};
 use bens_chat_shared::{Connect4, Position};
@@ -21,6 +19,11 @@ use crate::{auth, auth::AuthUser, data, models::*};
 
 pub async fn health() -> String {
     "healthy".to_string()
+}
+
+#[derive(Debug, Deserialize)]
+pub struct MessageName {
+    name: String,
 }
 pub async fn update_connect(
     extract::State(pool): extract::State<PgPool>,
@@ -91,46 +94,47 @@ pub async fn update_connect(
 }
 
 #[derive(Debug, Deserialize)]
-pub struct MessageName {
-    name: String,
+pub struct MessageId {
+    id: Uuid,
 }
 #[derive(Debug, Deserialize)]
-struct UpdateMessage {
+pub struct UpdateMessage {
     content: serde_json::Value,
 }
 pub async fn update_message(
     extract::State(pool): extract::State<PgPool>,
+    Extension(io): Extension<SocketIo>,
     Extension(auth_user): Extension<AuthUser>,
-    Query(name): Query<MessageName>,
+    Query(msg_id): Query<MessageId>,
     Json(content): Json<UpdateMessage>,
 ) -> Json<Value> {
-    //TODO: should not be all palces where name = that-name,
-    //it should be jsut the most resent message with that naem.
-    //should probaby order by date first
-    println!("inside update func");
-
-    // may want this but not for gameboards
-    //       AND sender_name = $3
     let query = r#"
  UPDATE messages
   SET content = $1
-  WHERE message_id = (
-      SELECT message_id
-      FROM messages
-      WHERE content->>'name' = $2
-      ORDER BY sent_at DESC
-      LIMIT 1
-  );
+  WHERE message_id = $2 AND sender_name = $3
+  RETURNING *;
 "#;
 
-    let result = sqlx::query(query)
+    let result = sqlx::query_as::<_, Message>(query)
         .bind(content.content)
-        .bind(&name.name)
+        .bind(msg_id.id)
         .bind(auth_user.username)
-        .execute(&pool)
+        .fetch_optional(&pool)
         .await;
     match result {
-        Ok(_r) => Json(json!({ "status": "success" })),
+        Ok(Some(msg)) => {
+            let msg_clone = msg.clone();
+            tokio::spawn(async move {
+                if let Ok(root_id) = get_root_chat_id(&pool, msg_id.id).await {
+                    io.to(root_id.to_string())
+                        .emit("update_message", &msg_clone)
+                        .ok();
+                }
+            });
+
+            Json(json!({ "status": "success", "data": msg}))
+        }
+        Ok(None) => Json(json!({ "status": "failed"})),
         Err(e) => {
             println!("update error: {e}");
             Json(json!({ "status": "error" }))
@@ -273,15 +277,6 @@ pub async fn post_message(
     Extension(io): Extension<SocketIo>,
     Json(payload): Json<Message>,
 ) -> Json<Value> {
-    let _text = &payload
-        .content
-        .get("text")
-        .and_then(|v| v.as_str())
-        .unwrap_or("not_gemini");
-
-    // change hardcoded number of values
-    let _query =
-        "INSERT INTO messages (sender_name, parent_id, content) VALUES ($1, $2, $3) RETURNING *";
     if let Some(_parent) = payload.parent_id {
         let result = data::post_nested_message(&auth_user, &payload, &pool).await;
 

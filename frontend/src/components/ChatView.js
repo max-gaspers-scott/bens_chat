@@ -299,12 +299,27 @@ function ChatView({ chatId, currentUser, onSelectChat, onToggleSidebar, sidebarO
     };
     window.addEventListener('refreshMessages', handleRefreshMessages);
 
+    // An edited message: swap it in place if it's in this view.
+    const handleMessageUpdated = (event) => {
+      const updated = event && event.detail;
+      if (!updated || !updated.message_id) return;
+      setMessages((prev) => {
+        const i = prev.findIndex((m) => m.message_id === updated.message_id);
+        if (i === -1) return prev;
+        const next = prev.slice();
+        next[i] = { ...prev[i], ...updated };
+        return next;
+      });
+    };
+    window.addEventListener('messageUpdated', handleMessageUpdated);
+
     const intervalId = setInterval(() => {
       loadMessages();
     }, 3000);
 
     return () => {
       window.removeEventListener('refreshMessages', handleRefreshMessages);
+      window.removeEventListener('messageUpdated', handleMessageUpdated);
       if (intervalId) {
         clearInterval(intervalId);
       }

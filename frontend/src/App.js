@@ -189,6 +189,13 @@ function App() {
       }
     });
 
+    // A message was edited. Unlike new_message, the payload is the bare message
+    // (no { res, data } wrapper).
+    socket.on('update_message', (message) => {
+      console.log('Message updated via socket:', message);
+      window.dispatchEvent(new CustomEvent('messageUpdated', { detail: message }));
+    });
+
     // Someone added us to a chat: the server already put this socket in the
     // chat's room, so just refresh the list so the new chat shows up.
     socket.on('added_to_chat', (participant) => {

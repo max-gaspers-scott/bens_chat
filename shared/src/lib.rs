@@ -7,7 +7,6 @@ use serde::{Deserialize, Serialize};
 use serde_json::json;
 //for bot
 use rust_socketio::{ClientBuilder, Payload, RawClient};
-use std::thread;
 
 // ---------------------------------------------------------------------------
 // User
@@ -203,7 +202,7 @@ impl SendableContent {
             Self::Img(i) => i.url.clone(),
             Self::Title(t) => t.title.clone(),
             Self::Con4(b) => b.name.clone(),
-            Self::Unsuportad(u) => "unsuported message".to_string(),
+            Self::Unsuportad(_u) => "unsuported message".to_string(),
         }
     }
 }
@@ -446,11 +445,7 @@ struct LoginPayload {
     token: String,
     username: String,
 }
-async fn jwt(name: &String) -> String {
-    login_token(name)
-}
 
-/// Logs in as [`BOT_NAME`] and returns the JWT for `Authorization: Bearer`.
 /// Uses a blocking client, so call it outside of an async runtime
 /// (or via `spawn_blocking`). Panics if login fails.
 pub fn login_token(name: &String) -> String {
@@ -486,6 +481,10 @@ pub fn login_token(name: &String) -> String {
         }
     };
 
+    if data.status != "success" {
+        println!("auth status was not sucsesfull");
+        dbg!(data.status);
+    }
     let user_info = data.payload;
     user_info.token
 }

@@ -1,9 +1,7 @@
 use axum::{
-    Extension, Json, Router,
+    Extension, Json,
     extract::{self, Query},
     http::StatusCode,
-    middleware,
-    routing::{get, post},
 };
 use bcrypt::{DEFAULT_COST, hash, verify};
 use bens_chat_shared::{Connect4, Position};
@@ -21,6 +19,11 @@ use crate::{auth, auth::AuthUser, data, models::*};
 
 pub async fn health() -> String {
     "healthy".to_string()
+}
+
+#[derive(Debug, Deserialize)]
+pub struct MessageName {
+    name: String,
 }
 pub async fn update_connect(
     extract::State(pool): extract::State<PgPool>,
@@ -91,41 +94,28 @@ pub async fn update_connect(
 }
 
 #[derive(Debug, Deserialize)]
-pub struct MessageName {
-    name: String,
+pub struct MessageId {
+    id: String,
 }
 #[derive(Debug, Deserialize)]
-struct UpdateMessage {
+pub struct UpdateMessage {
     content: serde_json::Value,
 }
 pub async fn update_message(
     extract::State(pool): extract::State<PgPool>,
     Extension(auth_user): Extension<AuthUser>,
-    Query(name): Query<MessageName>,
+    Query(msg_id): Query<MessageId>,
     Json(content): Json<UpdateMessage>,
 ) -> Json<Value> {
-    //TODO: should not be all palces where name = that-name,
-    //it should be jsut the most resent message with that naem.
-    //should probaby order by date first
-    println!("inside update func");
-
-    // may want this but not for gameboards
-    //       AND sender_name = $3
     let query = r#"
  UPDATE messages
   SET content = $1
-  WHERE message_id = (
-      SELECT message_id
-      FROM messages
-      WHERE content->>'name' = $2
-      ORDER BY sent_at DESC
-      LIMIT 1
-  );
+  WHERE message_id = $2;
 "#;
 
     let result = sqlx::query(query)
         .bind(content.content)
-        .bind(&name.name)
+        .bind(&msg_id.id)
         .bind(auth_user.username)
         .execute(&pool)
         .await;

@@ -1,25 +1,11 @@
+use crate::auth;
 use axum::{
-    Extension, Json, Router,
-    extract::{self, Query},
-    middleware,
+    Router, middleware,
     routing::{get, post},
 };
-use bcrypt::{DEFAULT_COST, hash, verify};
-use bens_chat_shared::{Connect4, Position};
-use minio_rsc::Minio;
-use minio_rsc::client::PresignedArgs;
-use minio_rsc::provider::StaticProvider;
-use serde::Deserialize;
-use serde_json::{Value, json};
-use socketioxide::SocketIo;
 use sqlx::PgPool;
-use std::{env, result::Result};
-use uuid::Uuid;
-
-use crate::{auth, auth::AuthUser, data, models::*};
 
 use crate::axum_handelers;
-use crate::routes_serve;
 
 pub fn routes() -> Router<PgPool> {
     let public_routes = Router::new()

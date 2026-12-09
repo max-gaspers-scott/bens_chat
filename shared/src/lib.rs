@@ -117,7 +117,7 @@ pub struct Message<C = serde_json::Value> {
 //     }
 // }
 const DEFAULT_BASE_URL: &str = "https://bens-chat.team-stingray.com";
-fn base_url() -> String {
+pub fn base_url() -> String {
     std::env::var("BENS_CHAT_URL").unwrap_or_else(|_| DEFAULT_BASE_URL.to_string())
 }
 

@@ -4,7 +4,7 @@ use crate::{
     structs::{Connect4, SendableContent::Con4, Showable, *},
 };
 use anyhow;
-use bens_chat_shared::{Message, Position};
+use bens_chat_shared::{Message, Position, base_url};
 use clap::builder::Str;
 use cool_cli_input::get_input;
 use futures_util::{FutureExt, StreamExt};
@@ -35,9 +35,6 @@ use termimad::{print_inline, print_text};
 use uuid::Uuid;
 use viuer::print; // should be in env, but this will work for now
 // const PORT: u32 = 8081;
-// const BASE_URL: &str = "http://localhost:8081"; //9821
-const BASE_URL: &str = "https://bens-chat.team-stingray.com";
-
 use std::sync::RwLock;
 
 //TODO: a mutex / global var feels bad (code smell)
@@ -180,7 +177,7 @@ impl Window {
             email,
             password_hash,
         };
-        let url = format!("{BASE_URL}/users");
+        let url = format!("{}/users", base_url());
         let client = reqwest::Client::new();
 
         match client.post(url).json(&user).send().await {
@@ -451,7 +448,7 @@ async fn update_connect4(
     position: usize,
     name: String,
 ) -> Result<UpdateMsgRes, reqwest::Error> {
-    let url = format!("{BASE_URL}/messages?name={}", name);
+    let url = format!("{}/messages?name={}", base_url(), name);
 
     let client = Client::new();
     let pos_struct = Position { content: position };
@@ -470,7 +467,7 @@ async fn get_messages(
     login: &LoginPayload,
     chat_id: &Uuid,
 ) -> Result<Vec<Message<SendableContent>>, reqwest::Error> {
-    let url = format!("{BASE_URL}/messages?parent={}", chat_id);
+    let url = format!("{}/messages?parent={}", base_url(), chat_id);
 
     let client = Client::new();
 
@@ -500,7 +497,7 @@ struct ChatResponce {
 }
 
 async fn get_chats(user_info: &LoginPayload) -> Result<ChatResponce, reqwest::Error> {
-    let url = format!("{BASE_URL}/user-chats?username={}", user_info.username);
+    let url = format!("{}/user-chats?username={}", base_url(), user_info.username);
 
     let client = reqwest::Client::new();
     let res = client.get(url).bearer_auth(&user_info.token).send().await?;
@@ -529,7 +526,7 @@ async fn send_message(
     login: &LoginPayload,
     message: &SendMesage,
 ) -> Result<PostMsgRes, reqwest::Error> {
-    let url = format!("{BASE_URL}/messages");
+    let url = format!("{}/messages", base_url());
     let client = reqwest::Client::new();
 
     let response = client
@@ -547,7 +544,7 @@ async fn post_userchat(
     login: &LoginPayload,
     chat_participant: &ChatParticipant,
 ) -> Result<(), reqwest::Error> {
-    let url = format!("{BASE_URL}/user-chats");
+    let url = format!("{}/user-chats", base_url());
     let client = reqwest::Client::new();
 
     match client
@@ -627,7 +624,7 @@ async fn user_login() -> Result<LoginPayload, reqwest::Error> {
         let password = password.trim();
         let name = name.trim();
 
-        let url = format!("{BASE_URL}/auth/login");
+        let url = format!("{}/auth/login", base_url());
         let payload = serde_json::json!({
             "username": name,
             "password": password,

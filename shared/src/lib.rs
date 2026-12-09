@@ -116,6 +116,10 @@ pub struct Message<C = serde_json::Value> {
 //             .unwrap()
 //     }
 // }
+const DEFAULT_BASE_URL: &str = "https://bens-chat.team-stingray.com";
+fn base_url() -> String {
+    std::env::var("BENS_CHAT_URL").unwrap_or_else(|_| DEFAULT_BASE_URL.to_string())
+}
 
 /// The response body from `POST /messages`:
 /// `{"res": "success", "data": <Message>}` on success,
@@ -432,7 +436,7 @@ pub struct Bot {
     pub name: String,
 }
 
-const BASE_URL: &str = "https://bens-chat.team-stingray.com";
+// const BASE_URL: &str = "https://bens-chat.team-stingray.com";
 // pub const BASE_URL: &str = "http://localhost:9821";
 /// Username the bot logs in as (and joins chats as).
 #[derive(Deserialize)]
@@ -449,7 +453,7 @@ struct LoginPayload {
 /// Uses a blocking client, so call it outside of an async runtime
 /// (or via `spawn_blocking`). Panics if login fails.
 pub fn login_token(name: &String) -> String {
-    let url = format!("{BASE_URL}/auth/login");
+    let url = format!("{}/auth/login", base_url());
     let payload = serde_json::json!({
         "username": name,
         "password": "aaa",
@@ -550,7 +554,7 @@ impl Bot {
                 }
             }
         };
-        let _socket = ClientBuilder::new(BASE_URL)
+        let _socket = ClientBuilder::new(base_url())
             .namespace("/")
             .on("open", move |_, s: RawClient| {
                 if let Err(e) = s.emit("join_chats", json!(self.name.clone())) {

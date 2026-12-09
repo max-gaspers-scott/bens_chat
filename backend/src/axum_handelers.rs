@@ -95,7 +95,7 @@ pub async fn update_connect(
 
 #[derive(Debug, Deserialize)]
 pub struct MessageId {
-    id: String,
+    id: Uuid,
 }
 #[derive(Debug, Deserialize)]
 pub struct UpdateMessage {
@@ -103,6 +103,7 @@ pub struct UpdateMessage {
 }
 pub async fn update_message(
     extract::State(pool): extract::State<PgPool>,
+    Extension(io): Extension<SocketIo>,
     Extension(auth_user): Extension<AuthUser>,
     Query(msg_id): Query<MessageId>,
     Json(content): Json<UpdateMessage>,
@@ -110,17 +111,30 @@ pub async fn update_message(
     let query = r#"
  UPDATE messages
   SET content = $1
-  WHERE message_id = $2;
+  WHERE message_id = $2 AND sender_name = $3
+  RETURNING *;
 "#;
 
-    let result = sqlx::query(query)
+    let result = sqlx::query_as::<_, Message>(query)
         .bind(content.content)
-        .bind(&msg_id.id)
+        .bind(msg_id.id)
         .bind(auth_user.username)
-        .execute(&pool)
+        .fetch_optional(&pool)
         .await;
     match result {
-        Ok(_r) => Json(json!({ "status": "success" })),
+        Ok(Some(msg)) => {
+            let msg_clone = msg.clone();
+            tokio::spawn(async move {
+                if let Ok(root_id) = get_root_chat_id(&pool, msg_id.id).await {
+                    io.to(root_id.to_string())
+                        .emit("update_message", &msg_clone)
+                        .ok();
+                }
+            });
+
+            Json(json!({ "status": "success", "data": msg}))
+        }
+        Ok(None) => Json(json!({ "status": "failed"})),
         Err(e) => {
             println!("update error: {e}");
             Json(json!({ "status": "error" }))
@@ -263,15 +277,6 @@ pub async fn post_message(
     Extension(io): Extension<SocketIo>,
     Json(payload): Json<Message>,
 ) -> Json<Value> {
-    let _text = &payload
-        .content
-        .get("text")
-        .and_then(|v| v.as_str())
-        .unwrap_or("not_gemini");
-
-    // change hardcoded number of values
-    let _query =
-        "INSERT INTO messages (sender_name, parent_id, content) VALUES ($1, $2, $3) RETURNING *";
     if let Some(_parent) = payload.parent_id {
         let result = data::post_nested_message(&auth_user, &payload, &pool).await;
 

@@ -26,8 +26,7 @@ pub fn routes() -> Router<PgPool> {
             "/messages",
             get(axum_handelers::get_message_id_sender_name_content_parent)
                 .post(axum_handelers::post_message)
-                // .patch(update_message)
-                .patch(axum_handelers::update_connect),
+                .patch(axum_handelers::update_message), // .patch(axum_handelers::update_connect),
         )
         .route("/password-set", post(axum_handelers::set_password))
         .route("/minio-fetch", get(axum_handelers::get_fetch_url))

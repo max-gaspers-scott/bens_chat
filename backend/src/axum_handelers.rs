@@ -128,6 +128,7 @@ pub async fn update_message(
                 if let Ok(root_id) = get_root_chat_id(&pool, msg_id.id).await {
                     io.to(root_id.to_string())
                         .emit("update_message", &msg_clone)
+                        .await
                         .ok();
                 }
             });
@@ -292,6 +293,7 @@ pub async fn post_message(
                         io_clone
                             .to(root_id.to_string())
                             .emit("new_message", &msg_val_clone)
+                            .await
                             .ok();
                     }
                 });
@@ -311,12 +313,14 @@ pub async fn post_message(
                 let value = msg_val_clone.clone();
                 io.to(format!("user:{}", auth_user.username))
                     .join(msg_id.to_string())
+                    .await
                     .ok();
                 tokio::spawn(async move {
                     if let Ok(root_id) = get_root_chat_id(&pool_clone, msg_id).await {
                         io_clone
                             .to(root_id.to_string())
                             .emit("new_message", &value)
+                            .await
                             .ok();
                     }
                 });
@@ -445,9 +449,10 @@ pub async fn post_chat_participant(
             let user_room = format!("user:{}", value.user_name);
             io.to(user_room.clone())
                 .join(value.chat_id.to_string())
+                .await
                 .ok();
             // Let their clients know so they can refresh the chat list.
-            io.to(user_room).emit("added_to_chat", &value).ok();
+            io.to(user_room).emit("added_to_chat", &value).await.ok();
 
             (
                 StatusCode::OK,

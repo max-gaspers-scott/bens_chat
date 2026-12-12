@@ -13,7 +13,8 @@ use axum::{
 };
 use socketioxide::{
     SocketIo,
-    extract::{Data, SocketRef},
+    extract::{Data, Extension as SocketExtension, SocketRef, State},
+    handler::ConnectHandler,
 };
 use sqlx::postgres::PgPoolOptions;
 use std::{convert::Infallible, env, result::Result};
@@ -59,6 +60,40 @@ fn build_cors_layer() -> CorsLayer {
         ])),
     }
 }
+#[derive(serde::Deserialize)]
+struct SocketAuth {
+    token: String,
+}
+async fn auth_middleware(
+    socket: SocketRef,
+    Data(auth): Data<SocketAuth>,
+) -> Result<(), anyhow::Error> {
+    let user = auth::validate_token(&auth.token).map_err(|_| anyhow::anyhow!("invalid token"))?;
+    socket.extensions.insert(user); // AuthUser needs Clone (it already has it)
+    Ok(())
+}
+async fn on_connect(
+    socket: SocketRef,
+    SocketExtension(user): SocketExtension<auth::AuthUser>,
+    State(pool): State<sqlx::PgPool>,
+) {
+    socket.join(format!("user:{}", user.username));
+
+    match sqlx::query_scalar::<_, Uuid>(
+        "SELECT chat_id FROM chat_participants WHERE user_name = $1",
+    )
+    .bind(&user.username)
+    .fetch_all(&pool)
+    .await
+    {
+        Ok(ids) => {
+            for id in ids {
+                socket.join(id.to_string());
+            }
+        }
+        Err(e) => eprintln!("failed to load chats for {}: {e}", user.username),
+    }
+}
 
 #[tokio::main]
 // #[debug_handler]
@@ -69,7 +104,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     if dotenv::dotenv().is_err() {
         dotenv::from_path("../.env").ok();
     }
-    let (socket_layer, io) = SocketIo::new_layer();
+    // let (socket_layer, io) = SocketIo::new_layer();
 
     let db_url = env::var("DATABASE_URL").expect("no db url in env");
     // debug
@@ -81,58 +116,13 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         .await?;
     sqlx::migrate!("./migrations").run(&pool).await?;
 
+    let (socket_layer, io) = SocketIo::builder().with_state(pool.clone()).build_layer();
+
     // Make sure the image bucket exists in RustFS (in the background so a slow
     // object store doesn't block the API from starting).
     tokio::spawn(axum_handelers::ensure_bucket());
 
-    let pool_for_ns = pool.clone();
-    io.ns("/", move |s: SocketRef| {
-        let pool = pool_for_ns.clone();
-        println!("New socket connected: {:?}", s.id);
-        let pool_clone = pool.clone();
-
-        // Extract username from auth handshake / headers if available, or listen to a join event
-        s.on(
-            "join_chats",
-            move |s: SocketRef, Data(username): Data<String>| {
-                // Personal room so HTTP handlers can reach all of this user's sockets
-                // (e.g. post_chat_participant adds them to a new chat's room).
-                s.join(format!("user:{username}")).ok();
-                let pool = pool_clone.clone();
-                tokio::spawn(async move {
-                    match sqlx::query_scalar::<_, Uuid>(
-                        "SELECT chat_id FROM chat_participants WHERE user_name = $1",
-                    )
-                    .bind(username)
-                    .fetch_all(&pool)
-                    .await
-                    {
-                        Ok(chat_ids) => {
-                            for chat_id in chat_ids {
-                                s.join(chat_id.to_string()).ok();
-                            }
-                            println!("Socket joined all chat rooms for user");
-                        }
-                        Err(e) => {
-                            println!("Error fetching user chats for socket join: {e}");
-                        }
-                    }
-                });
-            },
-        );
-
-        s.on(
-            "message",
-            |s: SocketRef, Data(data): Data<serde_json::Value>| {
-                println!("message received from FE: {:?}", data);
-                s.broadcast()
-                    .emit("message back", format!("echo: {:?}", data))
-                    .ok();
-            },
-        )
-    });
-
-    // Fully custom migration runner that bypasses strict SQLx checksum validation
+    io.ns("/", on_connect.with(auth_middleware));
 
     let static_dir = env::var("STATIC_DIR").unwrap_or_else(|_| "../frontend/build".to_string());
     let static_dir_path = std::path::PathBuf::from(&static_dir);

@@ -151,7 +151,9 @@ function App() {
   }, []);
 
 
-  // Connect to Socket.io and join user chat rooms for real-time messages & notifications
+  // Connect to Socket.io for real-time messages & notifications. The server
+  // verifies the JWT sent in the handshake and puts this socket in the user's
+  // chat rooms itself, so there is nothing to join from the client.
   useEffect(() => {
     if (!currentUser) return;
 
@@ -160,11 +162,21 @@ function App() {
     const socket = io(socketUrl, {
       path: '/socket.io',
       transports: ['websocket', 'polling'],
+      // A function, not an object, so every reconnect sends the current token.
+      auth: (cb) => cb({ token: api.getToken() || '' }),
     });
 
     socket.on('connect', () => {
       console.log('Socket connected:', socket.id);
-      socket.emit('join_chats', currentUser.username);
+    });
+
+    socket.on('connect_error', (err) => {
+      console.error('Socket connection failed:', err.message);
+      // The server refused the handshake because the token is bad or expired.
+      // It will not retry on its own, so log out like a 401 from the API does.
+      if (err.message === 'invalid token') {
+        handleLogout();
+      }
     });
 
     socket.on('new_message', (data) => {
@@ -206,7 +218,7 @@ function App() {
     return () => {
       socket.disconnect();
     };
-  }, [currentUser]);
+  }, [currentUser, handleLogout]);
 
   useEffect(() => {
     api.registerUnauthorizedHandler(handleLogout);

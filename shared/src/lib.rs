@@ -497,48 +497,6 @@ impl Bot {
     pub fn new(name: String) -> Bot {
         Bot { name }
     }
-    // pub async fn start<F>(&self, respond: F)
-    // where
-    //     F: Fn(Message) -> SendMessage + Send + 'static,
-    // {
-    //     let token = jwt(&self.name).await;
-    //     let callback = move |payload: Payload, _s: RawClient| {
-    //         if let Payload::Text(values) = payload {
-    //             for v in values {
-    //                 let data = v["data"].clone();
-    //
-    //                 let d: Message = serde_json::from_value(data).unwrap();
-    //                 let res = respond(d.clone());
-    //                 let msg = SendMessage {
-    //                     sender_name: String::from("t0"),
-    //                     parent_id: res.parent_id,
-    //                     content: res.content,
-    //                 };
-    //
-    //                 let t = token.clone();
-    //                 thread::spawn(async move || {
-    //                     let _m = msg.send(t, String::from("http://localhost:9821")).await;
-    //                 });
-    //             }
-    //         }
-    //     };
-    //     let _socket = ClientBuilder::new(BASE_URL)
-    //         .namespace("/")
-    //         .on("open", move |_, s: RawClient| {
-    //             // TODO: change hard coded name
-    //             if let Err(e) = s.emit("join_chats", json!(BOT_NAME)) {
-    //                 eprintln!("join failed: {e}");
-    //             }
-    //         })
-    //         .on("new_message", callback)
-    //         .on("error", |err, _| eprintln!("Error: {:#?}", err))
-    //         .connect()
-    //         .expect("Connection failed");
-    //
-    //     // - will need username and passord to get jwt
-    //     // pass mesage to fn
-    //     // send back resulting messae to right chat
-    // }
     pub fn no_responce<F>(self, udf: F)
     where
         F: Fn(Message) + Send + 'static,
@@ -558,7 +516,6 @@ impl Bot {
             .namespace("/")
             .on("open", move |_, s: RawClient| {
                 if let Err(e) = s.emit("join_chats", json!(self.name.clone())) {
-                    // using
                     // &self.name couses liftime problems
                     eprintln!("join failed: {e}");
                 }
@@ -572,21 +529,3 @@ impl Bot {
         }
     }
 }
-// #[cfg(test)]
-// mod tests {
-//     use super::*;
-//
-//     #[test]
-//     fn test_bot() {
-//         let test_func = |msg: Message| SendMessage {
-//             sender_name: String::from("sender name"),
-//             parent_id: msg.parent_id,
-//             content: msg.content,
-//         };
-//         // Bot::start(test_func);
-//         let b = Bot::new(String::from("test"));
-//         b.no_responce(|msg: Message| {
-//             println!("msg: {}", msg.content);
-//         })
-//     }
-// }

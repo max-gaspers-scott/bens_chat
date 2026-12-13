@@ -497,7 +497,22 @@ pub fn login_token(name: &String, password: &String) -> String {
     let user_info = data.payload;
     user_info.token
 }
-
+pub fn try_login_token(name: &str, password: &str) -> Result<String, String> {
+    let url = format!("{}/auth/login", base_url());
+    let payload = json!({ "username": name, "password": password });
+    let text = reqwest::blocking::Client::new()
+        .post(url)
+        .json(&payload)
+        .send()
+        .and_then(|r| r.text())
+        .map_err(|e| format!("login request failed: {e}"))?;
+    let data: LoginResponse =
+        serde_json::from_str(&text).map_err(|e| format!("bad login response: {e}"))?;
+    if data.status != "success" {
+        return Err(format!("login status: {}", data.status));
+    }
+    Ok(data.payload.token)
+}
 impl Bot {
     pub fn new(name: String) -> Bot {
         Bot { name }
@@ -513,7 +528,15 @@ impl Bot {
 
         loop {
             // Fresh token on every (re)connect, so an expired JWT isn't reused.
-            let token = login_token(&self.name, &password);
+            let token = match try_login_token(&self.name, &password) {
+                Ok(t) => t,
+                Err(e) => {
+                    eprintln!("bot login failed: {e}; retrying in 3s");
+                    std::thread::sleep(Duration::from_secs(3));
+                    continue;
+                }
+            };
+
             let (dead_tx, dead_rx) = mpsc::channel::<()>();
             let close_tx = dead_tx.clone();
             let err_tx = dead_tx;

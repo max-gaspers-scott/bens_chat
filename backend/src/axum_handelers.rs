@@ -277,8 +277,26 @@ pub async fn post_message(
     extract::State(pool): extract::State<PgPool>,
     Extension(io): Extension<SocketIo>,
     Json(payload): Json<Message>,
-) -> Json<Value> {
-    if let Some(_parent) = payload.parent_id {
+) -> (StatusCode, Json<Value>) {
+    if let Some(parent) = payload.parent_id {
+        // The poster must belong to the chat the parent message lives in.
+        // A parent that doesn't exist also yields false.
+        match is_user_in_chat(&pool, &auth_user.username, &parent).await {
+            Ok(true) => {}
+            Ok(false) => {
+                return (
+                    StatusCode::FORBIDDEN,
+                    Json(json!({"res": "error: you are not a participant of this chat"})),
+                );
+            }
+            Err(e) => {
+                return (
+                    StatusCode::INTERNAL_SERVER_ERROR,
+                    Json(json!({"res": format!("error: {}", e)})),
+                );
+            }
+        }
+
         let result = data::post_nested_message(&auth_user, &payload, &pool).await;
 
         match result {
@@ -297,9 +315,12 @@ pub async fn post_message(
                             .ok();
                     }
                 });
-                Json(msg_val)
+                (StatusCode::OK, Json(msg_val))
             }
-            Err(e) => Json(json!({"res": format!("error: {}", e)})),
+            Err(e) => (
+                StatusCode::INTERNAL_SERVER_ERROR,
+                Json(json!({"res": format!("error: {}", e)})),
+            ),
         }
     } else {
         let message = data::post_root_message(&auth_user, &payload, &pool).await;
@@ -324,9 +345,9 @@ pub async fn post_message(
                             .ok();
                     }
                 });
-                Json::from(msg_val_clone)
+                (StatusCode::OK, Json::from(msg_val_clone))
             }
-            Err(json) => json,
+            Err(json) => (StatusCode::INTERNAL_SERVER_ERROR, json),
         }
     }
 }

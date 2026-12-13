@@ -19,20 +19,8 @@ services:
     image: rustfs/rustfs:1.0.0-alpha.89
     container_name: bens_chat2_rustfs
     hostname: rustfs
-    environment:
-      - RUSTFS_VOLUMES=/data
-      - RUSTFS_ADDRESS=0.0.0.0:9000
-      - RUSTFS_CONSOLE_ENABLE=true
-      - RUSTFS_CONSOLE_ADDRESS=0.0.0.0:9001
-      - RUSTFS_ACCESS_KEY=rustfsadmin
-      - RUSTFS_SECRET_KEY=rustfsadmin
-    ports:
-      - "9000:9000"  # API endpoint
-      - "9001:9001"  # Console
     volumes:
       - bens_chat2_minio_data:/data
-
-
 
   app:
     image: maxthemerman/bens_chat2-app:0.1.12

@@ -8,9 +8,11 @@ use reqwest::{self};
 use serde::{Deserialize, Serialize};
 use serde_json::json;
 //for bot
-use rust_socketio::{ClientBuilder, Payload, RawClient};
+use futures_util::FutureExt;
+use rust_socketio::Payload;
+use rust_socketio::asynchronous::ClientBuilder;
 
-use std::sync::{Arc, Mutex, mpsc};
+use std::sync::mpsc;
 use std::time::Duration;
 
 // ---------------------------------------------------------------------------
@@ -444,10 +446,25 @@ impl Bot {
     where
         F: Fn(Message) + Send + 'static,
     {
-        // Shared by every connection attempt. Mutex makes it Sync,
-        // so callers don't need F: Sync (the API stays the same).
-        let udf = Arc::new(Mutex::new(udf));
+        // The async socket.io client is used because the sync one in
+        // rust_socketio 0.6.0 leaks a busy-polling thread on every
+        // disconnect (its poll iterator never ends once the engine closes).
+        // The async client's polling task ends cleanly on disconnect.
+        //
+        // The socket lives on a small private runtime; events are forwarded
+        // over a channel so `udf` runs on this plain thread, where blocking
+        // calls (e.g. reqwest::blocking) are safe.
+        let rt = tokio::runtime::Builder::new_multi_thread()
+            .worker_threads(1)
+            .enable_all()
+            .build()
+            .expect("failed to build tokio runtime for bot socket");
         let password = env::var("BOT_PASSWORD").unwrap_or_else(|_| "aaa".to_string());
+
+        enum Event {
+            Msg(Message),
+            Dead,
+        }
 
         loop {
             // Fresh token on every (re)connect, so an expired JWT isn't reused.
@@ -460,47 +477,57 @@ impl Bot {
                 }
             };
 
-            let (dead_tx, dead_rx) = mpsc::channel::<()>();
-            let close_tx = dead_tx.clone();
-            let err_tx = dead_tx;
+            let (tx, rx) = mpsc::channel::<Event>();
+            let msg_tx = tx.clone();
+            let close_tx = tx.clone();
+            let err_tx = tx;
 
-            let udf_cb = Arc::clone(&udf);
-            let callback = move |payload: Payload, _s: RawClient| {
-                if let Payload::Text(values) = payload {
-                    for v in values {
-                        match serde_json::from_value::<Message>(v["data"].clone()) {
-                            Ok(m) => (udf_cb.lock().unwrap())(m),
-                            Err(e) => eprintln!("bad new_message payload: {e}"),
+            let socket = rt.block_on(
+                ClientBuilder::new(base_url())
+                    .namespace("/")
+                    .auth(json!({ "token": token }))
+                    .reconnect(false) // we reconnect ourselves
+                    .on("new_message", move |payload: Payload, _s| {
+                        if let Payload::Text(values) = payload {
+                            for v in values {
+                                match serde_json::from_value::<Message>(v["data"].clone()) {
+                                    Ok(m) => {
+                                        let _ = msg_tx.send(Event::Msg(m));
+                                    }
+                                    Err(e) => eprintln!("bad new_message payload: {e}"),
+                                }
+                            }
                         }
-                    }
-                }
-            };
-
-            let socket = ClientBuilder::new(base_url())
-                .namespace("/")
-                .auth(json!({ "token": token }))
-                .reconnect(false) // we reconnect ourselves
-                .on("new_message", callback)
-                .on("close", move |_, _| {
-                    let _ = close_tx.send(());
-                })
-                .on("error", move |err, _| {
-                    eprintln!("socket error: {err:#?}");
-                    let _ = err_tx.send(());
-                })
-                .connect();
+                        async {}.boxed()
+                    })
+                    .on("close", move |_, _| {
+                        let _ = close_tx.send(Event::Dead);
+                        async {}.boxed()
+                    })
+                    .on("error", move |err, _| {
+                        eprintln!("socket error: {err:#?}");
+                        let _ = err_tx.send(Event::Dead);
+                        async {}.boxed()
+                    })
+                    .connect(),
+            );
 
             match socket {
                 Ok(socket) => {
                     eprintln!("bot socket connected as {}", self.name);
-                    // Block until close/error fires.
-                    let _ = dead_rx.recv();
-                    let _ = socket.disconnect();
+                    // Handle messages until close/error fires (or every
+                    // sender is gone, which also means the socket is dead).
+                    while let Ok(Event::Msg(m)) = rx.recv() {
+                        udf(m);
+                    }
+                    // Ends the client's polling task; the socket and its
+                    // callbacks are dropped at the end of this scope.
+                    let _ = rt.block_on(socket.disconnect());
                     eprintln!("bot socket lost; reconnecting in 3s");
                 }
                 Err(e) => eprintln!("bot connect failed: {e}; retrying in 3s"),
             }
             std::thread::sleep(Duration::from_secs(3));
         }
-    }
+}
 }

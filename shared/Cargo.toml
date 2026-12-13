@@ -17,7 +17,9 @@ sqlx = { version = "0.7", features = [
   "uuid",
 ], optional = true }
 reqwest = { version = "0.13.5", features = ["json", "blocking"] }
-rust_socketio = "0.6.0"
+rust_socketio = { version = "0.6.0", features = ["async"] }
+tokio = { version = "1", features = ["rt-multi-thread", "time"] }
+futures-util = "0.3"
 
 
 [features]

@@ -438,11 +438,13 @@ name = "bens-chat-shared"
 version = "0.2.3"
 dependencies = [
  "chrono",
+ "futures-util",
  "reqwest 0.13.5",
  "rust_socketio",
  "serde",
  "serde_json",
  "sqlx",
+ "tokio",
  "uuid",
 ]
 

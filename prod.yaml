@@ -19,6 +19,14 @@ services:
     image: rustfs/rustfs:1.0.0-alpha.89
     container_name: bens_chat2_rustfs
     hostname: rustfs
+    environment:
+      RUSTFS_VOLUMES: /data
+      RUSTFS_ADDRESS: 0.0.0.0:9000
+      RUSTFS_CONSOLE_ENABLE: "false"
+      RUSTFS_ACCESS_KEY: ${RUSTFS_ACCESS_KEY:?set RUSTFS_ACCESS_KEY}
+      RUSTFS_SECRET_KEY: ${RUSTFS_SECRET_KEY:?set RUSTFS_SECRET_KEY}
+    ports:
+      - "127.0.0.1:9000:9000"
     volumes:
       - bens_chat2_minio_data:/data
 

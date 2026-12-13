@@ -2,11 +2,18 @@
 //! Use it but build yoru own frontend for bens chat or make a bot that uses it
 //!
 //! enjoy!
+use std::env;
+
 use reqwest::{self};
 use serde::{Deserialize, Serialize};
 use serde_json::json;
 //for bot
-use rust_socketio::{ClientBuilder, Payload, RawClient};
+use futures_util::FutureExt;
+use rust_socketio::Payload;
+use rust_socketio::asynchronous::ClientBuilder;
+
+use std::sync::mpsc;
+use std::time::Duration;
 
 // ---------------------------------------------------------------------------
 // User
@@ -39,83 +46,6 @@ pub struct Message<C = serde_json::Value> {
     #[serde(default)]
     pub sent_at: chrono::DateTime<chrono::Utc>,
 }
-//
-// #[cfg(test)]
-// mod tests {
-// use super::*;
-//     // for testing
-//     #[derive(deserialize)]
-//     struct loginresponse {
-//         payload: loginpayload,
-//         status: string,
-//     }
-//     #[derive(clone, deserialize, debug)]
-//     struct loginpayload {
-//         token: string,
-//         username: string,
-//     }
-//     async fn get_jwt() -> string {
-//         // let url = "localhost:9821/auth/login";
-//         // let payload = serde_json::json!({
-//         //     "username": "test0",
-//         //     "password": "aaa",
-//         // });
-//         //
-//         // let client = reqwest::client::new();
-//         //
-//         // let res = match client.post(url).json(&payload).s.awaitend().await {
-//         //     ok(res) => res,
-//         //     err(e) => {
-//         //         println!("network or request error: {e}. please try again.");
-//         //         panic!();
-//         //     }
-//         // };
-//         //
-//         // if !res.status().is_success() {
-//         //     let status = res.status();
-//         //     let body = res.text().await.unwrap_or_default();
-//         //     println!(
-//         //         "login failed (status {}): {}. please try again.",
-//         //         status, body
-//         //     );
-//         //     panic!();
-//         // }
-//         // no work
-//         string::from("test jwt")
-//
-//         // return ok(user_info);
-//     }
-//     #[test]
-//     fn create_message_sender() {
-//         let parent_uuid = uuid::uuid::new_v4();
-//         let user = "testuser".to_string();
-//
-//         let content = serde_json::json!({
-//             "test": "test message",
-//         });
-//         let create_message = Sendmessage::make_send_message_creater(parent_uuid, &user);
-//         let message1 = create_message(content);
-//         assert_eq!(message1.sender_name, user);
-//     }
-//
-//     #[test]
-//     fn send_message() {
-//         let parent_uuid = uuid::uuid::new_v4();
-//         let user = "testuser".to_string();
-//
-//         let content = serde_json::json!({
-//             "test": "test message",
-//         });
-//         let create_message = sendmessage::make_send_message_creater(parent_uuid, &user);
-//         let message1 = create_message(content);
-//
-//         let jwt = get_jwt().await;
-//         message1
-//             .send(jwt, "http://localhost:9821/messages")
-//             .await
-//             .unwrap()
-//     }
-// }
 const DEFAULT_BASE_URL: &str = "https://bens-chat.team-stingray.com";
 pub fn base_url() -> String {
     std::env::var("BENS_CHAT_URL").unwrap_or_else(|_| DEFAULT_BASE_URL.to_string())
@@ -452,11 +382,11 @@ struct LoginPayload {
 
 /// Uses a blocking client, so call it outside of an async runtime
 /// (or via `spawn_blocking`). Panics if login fails.
-pub fn login_token(name: &String) -> String {
+pub fn login_token(name: &String, password: &String) -> String {
     let url = format!("{}/auth/login", base_url());
     let payload = serde_json::json!({
         "username": name,
-        "password": "aaa",
+        "password": password,
     });
 
     let client = reqwest::blocking::Client::new();
@@ -492,101 +422,112 @@ pub fn login_token(name: &String) -> String {
     let user_info = data.payload;
     user_info.token
 }
-
+pub fn try_login_token(name: &str, password: &str) -> Result<String, String> {
+    let url = format!("{}/auth/login", base_url());
+    let payload = json!({ "username": name, "password": password });
+    let text = reqwest::blocking::Client::new()
+        .post(url)
+        .json(&payload)
+        .send()
+        .and_then(|r| r.text())
+        .map_err(|e| format!("login request failed: {e}"))?;
+    let data: LoginResponse =
+        serde_json::from_str(&text).map_err(|e| format!("bad login response: {e}"))?;
+    if data.status != "success" {
+        return Err(format!("login status: {}", data.status));
+    }
+    Ok(data.payload.token)
+}
 impl Bot {
     pub fn new(name: String) -> Bot {
         Bot { name }
     }
-    // pub async fn start<F>(&self, respond: F)
-    // where
-    //     F: Fn(Message) -> SendMessage + Send + 'static,
-    // {
-    //     let token = jwt(&self.name).await;
-    //     let callback = move |payload: Payload, _s: RawClient| {
-    //         if let Payload::Text(values) = payload {
-    //             for v in values {
-    //                 let data = v["data"].clone();
-    //
-    //                 let d: Message = serde_json::from_value(data).unwrap();
-    //                 let res = respond(d.clone());
-    //                 let msg = SendMessage {
-    //                     sender_name: String::from("t0"),
-    //                     parent_id: res.parent_id,
-    //                     content: res.content,
-    //                 };
-    //
-    //                 let t = token.clone();
-    //                 thread::spawn(async move || {
-    //                     let _m = msg.send(t, String::from("http://localhost:9821")).await;
-    //                 });
-    //             }
-    //         }
-    //     };
-    //     let _socket = ClientBuilder::new(BASE_URL)
-    //         .namespace("/")
-    //         .on("open", move |_, s: RawClient| {
-    //             // TODO: change hard coded name
-    //             if let Err(e) = s.emit("join_chats", json!(BOT_NAME)) {
-    //                 eprintln!("join failed: {e}");
-    //             }
-    //         })
-    //         .on("new_message", callback)
-    //         .on("error", |err, _| eprintln!("Error: {:#?}", err))
-    //         .connect()
-    //         .expect("Connection failed");
-    //
-    //     // - will need username and passord to get jwt
-    //     // pass mesage to fn
-    //     // send back resulting messae to right chat
-    // }
     pub fn no_responce<F>(self, udf: F)
     where
         F: Fn(Message) + Send + 'static,
     {
-        // fire and forget udf (user defind function), using thread::spon so the udf can be an async
-        let callback = move |payload: Payload, _s: RawClient| {
-            if let Payload::Text(values) = payload {
-                for v in values {
-                    let data = v["data"].clone();
+        // The async socket.io client is used because the sync one in
+        // rust_socketio 0.6.0 leaks a busy-polling thread on every
+        // disconnect (its poll iterator never ends once the engine closes).
+        // The async client's polling task ends cleanly on disconnect.
+        //
+        // The socket lives on a small private runtime; events are forwarded
+        // over a channel so `udf` runs on this plain thread, where blocking
+        // calls (e.g. reqwest::blocking) are safe.
+        let rt = tokio::runtime::Builder::new_multi_thread()
+            .worker_threads(1)
+            .enable_all()
+            .build()
+            .expect("failed to build tokio runtime for bot socket");
+        let password = env::var("BOT_PASSWORD").unwrap_or_else(|_| "aaa".to_string());
 
-                    let d: Message = serde_json::from_value(data).unwrap();
-                    udf(d.clone());
-                }
-            }
-        };
-        let _socket = ClientBuilder::new(base_url())
-            .namespace("/")
-            .on("open", move |_, s: RawClient| {
-                if let Err(e) = s.emit("join_chats", json!(self.name.clone())) {
-                    // using
-                    // &self.name couses liftime problems
-                    eprintln!("join failed: {e}");
-                }
-            })
-            .on("new_message", callback)
-            .on("error", |err, _| eprintln!("Error: {:#?}", err))
-            .connect()
-            .expect("Connection failed");
-        loop {
-            std::thread::park(); //thread::park() puts the main thread to sleep forever without using CPU
+        enum Event {
+            Msg(Message),
+            Dead,
         }
-    }
+
+        loop {
+            // Fresh token on every (re)connect, so an expired JWT isn't reused.
+            let token = match try_login_token(&self.name, &password) {
+                Ok(t) => t,
+                Err(e) => {
+                    eprintln!("bot login failed: {e}; retrying in 3s");
+                    std::thread::sleep(Duration::from_secs(3));
+                    continue;
+                }
+            };
+
+            let (tx, rx) = mpsc::channel::<Event>();
+            let msg_tx = tx.clone();
+            let close_tx = tx.clone();
+            let err_tx = tx;
+
+            let socket = rt.block_on(
+                ClientBuilder::new(base_url())
+                    .namespace("/")
+                    .auth(json!({ "token": token }))
+                    .reconnect(false) // we reconnect ourselves
+                    .on("new_message", move |payload: Payload, _s| {
+                        if let Payload::Text(values) = payload {
+                            for v in values {
+                                match serde_json::from_value::<Message>(v["data"].clone()) {
+                                    Ok(m) => {
+                                        let _ = msg_tx.send(Event::Msg(m));
+                                    }
+                                    Err(e) => eprintln!("bad new_message payload: {e}"),
+                                }
+                            }
+                        }
+                        async {}.boxed()
+                    })
+                    .on("close", move |_, _| {
+                        let _ = close_tx.send(Event::Dead);
+                        async {}.boxed()
+                    })
+                    .on("error", move |err, _| {
+                        eprintln!("socket error: {err:#?}");
+                        let _ = err_tx.send(Event::Dead);
+                        async {}.boxed()
+                    })
+                    .connect(),
+            );
+
+            match socket {
+                Ok(socket) => {
+                    eprintln!("bot socket connected as {}", self.name);
+                    // Handle messages until close/error fires (or every
+                    // sender is gone, which also means the socket is dead).
+                    while let Ok(Event::Msg(m)) = rx.recv() {
+                        udf(m);
+                    }
+                    // Ends the client's polling task; the socket and its
+                    // callbacks are dropped at the end of this scope.
+                    let _ = rt.block_on(socket.disconnect());
+                    eprintln!("bot socket lost; reconnecting in 3s");
+                }
+                Err(e) => eprintln!("bot connect failed: {e}; retrying in 3s"),
+            }
+            std::thread::sleep(Duration::from_secs(3));
+        }
 }
-// #[cfg(test)]
-// mod tests {
-//     use super::*;
-//
-//     #[test]
-//     fn test_bot() {
-//         let test_func = |msg: Message| SendMessage {
-//             sender_name: String::from("sender name"),
-//             parent_id: msg.parent_id,
-//             content: msg.content,
-//         };
-//         // Bot::start(test_func);
-//         let b = Bot::new(String::from("test"));
-//         b.no_responce(|msg: Message| {
-//             println!("msg: {}", msg.content);
-//         })
-//     }
-// }
+}

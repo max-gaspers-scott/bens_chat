@@ -88,4 +88,3 @@ Pull requests are welcome. For major changes, please open an issue first to disc
 **[Apache-2.0](https://www.apache.org/licenses/LICENSE-2.0)**
 
 Built with ❤️ by Max Gaspers Scott. Made with the [auto-rust project](https://github.com/max-gaspers-scott/auto-rust).
-

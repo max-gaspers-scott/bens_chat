@@ -34,3 +34,5 @@ rand = "0.10.2"
 cool_cli_input = "0.2.2"
 inquire = { version = "0.9.4", features = ["editor"] }
 anyhow = "1.0.104"
+lazy-writer = "=0.2.5"
+regex = "1.13.2"

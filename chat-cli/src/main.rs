@@ -6,7 +6,13 @@ use crate::{
 use anyhow;
 use bens_chat_shared::{Message, Position, base_url};
 use clap::builder::Str;
+
+// will deprecate
 use cool_cli_input::get_input;
+use lazy_writer;
+
+use regex::Regex;
+
 use futures_util::{FutureExt, StreamExt};
 use inquire::{
     Editor, Text, TextPromptAction,
@@ -165,7 +171,10 @@ impl Window {
     async fn handel_signup(&mut self) -> Action {
         let name = inquire::Text::new("what is your name").prompt().unwrap();
 
-        let phone_number = Some(get_input("what phone number"));
+        let phone_number = Some(lazy_writer::pattern_input(
+            "what phone number",
+            Regex::new(r"\d+").unwrap(),
+        ));
 
         let email = Some(get_input("what's your email"));
 
@@ -309,7 +318,7 @@ impl Window {
         loop {
             let mut messages = get_and_show_msg(login_stuff, &chat_id).await;
             println!("------------------");
-            let message = get_input("your message: ");
+            let message = lazy_writer::get_input("your message: ");
             let input = str_to_comand(&message);
 
             let content = serde_json::json!({
@@ -616,7 +625,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
 
 async fn user_login() -> Result<LoginPayload, reqwest::Error> {
     loop {
-        let name = get_input("what is your name");
+        let name = lazy_writer::get_input("what is your name");
 
         let password = inquire::Password::new("what is your password")
             .prompt()

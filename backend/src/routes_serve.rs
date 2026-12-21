@@ -1,6 +1,8 @@
 use crate::auth;
 use axum::{
-    Router, middleware,
+    Router,
+    extract::DefaultBodyLimit,
+    middleware,
     routing::{get, post},
 };
 use sqlx::PgPool;
@@ -31,6 +33,12 @@ pub fn routes() -> Router<PgPool> {
         .route("/password-set", post(axum_handelers::set_password))
         .route("/minio-fetch", get(axum_handelers::get_fetch_url))
         .route("/minio-post", get(axum_handelers::get_put_url))
+        .route(
+            "/minio-upload",
+            post(axum_handelers::upload_image)
+                .layer(DefaultBodyLimit::max(axum_handelers::MAX_IMAGE_BYTES)),
+        )
+        .route("/minio-object", get(axum_handelers::get_image))
         .layer(middleware::from_fn(auth::authorize));
 
     Router::new().merge(public_routes).merge(protected_routes)

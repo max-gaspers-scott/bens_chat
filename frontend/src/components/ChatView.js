@@ -4,13 +4,33 @@ import { buildTree, countDescendants } from '../utils/buildTree';
 import SendMessage from './SendMessage';
 import Connect4Board from './Connect4Board';
 
-// Shows a placeholder shimmer while the signed URL is fetched and the image loads.
+// Shows a placeholder shimmer while the image is fetched through the backend.
 const ChatImage = memo(function ChatImage({ objectKey }) {
   const [src, setSrc] = useState(null);
   const [loaded, setLoaded] = useState(false);
 
   useEffect(() => {
-    api.getImageUrl(objectKey).then(setSrc).catch(console.error);
+    let cancelled = false;
+    let objectUrl = null;
+
+    setSrc(null);
+    setLoaded(false);
+
+    api.getImageUrl(objectKey)
+      .then((url) => {
+        if (cancelled) {
+          URL.revokeObjectURL(url);
+          return;
+        }
+        objectUrl = url;
+        setSrc(url);
+      })
+      .catch((err) => console.error(err));
+
+    return () => {
+      cancelled = true;
+      if (objectUrl) URL.revokeObjectURL(objectUrl);
+    };
   }, [objectKey]);
 
   return (

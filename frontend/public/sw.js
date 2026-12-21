@@ -1,4 +1,4 @@
-const CACHE_NAME = 'bens-chat-shell-v1';
+const CACHE_NAME = 'bens-chat-shell-v2';
 const APP_SHELL = [
   './',
   './index.html',
@@ -47,6 +47,8 @@ self.addEventListener('fetch', (event) => {
     '/password-set',
     '/minio-fetch',
     '/minio-post',
+    '/minio-upload',
+    '/minio-object',
     '/socket.io',
   ];
 

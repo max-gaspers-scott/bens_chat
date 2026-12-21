@@ -1,12 +1,3 @@
-// MinIO public URL (browser-accessible). Override with REACT_APP_MINIO_PUBLIC_URL if needed.
-const MINIO_PUBLIC_URL =
-  process.env.REACT_APP_MINIO_PUBLIC_URL || 'http://localhost:9000';
-
-// Presigned PUT URLs from the backend contain the internal docker hostname "minio:9000".
-// Rewrite them so the browser can reach MinIO directly on the mapped port.
-const rewriteMinioHost = (url) =>
-  url.replace(/^https?:\/\/minio:[0-9]+/, MINIO_PUBLIC_URL);
-
 const resolveApiBaseUrl = () => {
   if (process.env.REACT_APP_API_URL) {
     return process.env.REACT_APP_API_URL;
@@ -38,6 +29,13 @@ const authHeaders = () => {
     : jsonHeaders();
 
   return headers;
+};
+
+// For requests with a raw body (like image uploads), let the browser set
+// Content-Type itself rather than claiming the payload is JSON.
+const authOnlyHeaders = () => {
+  const token = localStorage.getItem(TOKEN_STORAGE_KEY);
+  return token ? { Authorization: `Bearer ${token}` } : {};
 };
 
 let unauthorizedHandler = null;
@@ -230,34 +228,41 @@ export const api = {
     return response.json();
   },
 
-  // Get a presigned PUT URL + server-generated object key for uploading an image to MinIO
-  async getUploadUrl(chatId, fileExtension) {
+  // Upload an image through the backend. Sending the bytes to our own API keeps
+  // uploads working even when object storage is not reachable from the browser.
+  async uploadImage(chatId, file) {
+    const fileName = file.name || '';
+    const fileExtension = fileName.includes('.') ? fileName.split('.').pop() : '';
     const response = await apiFetch(
-      `${API_BASE_URL}/minio-post?chat_id=${encodeURIComponent(chatId)}&file_extension=${encodeURIComponent(fileExtension)}`,
-      { headers: authHeaders() }
+      `${API_BASE_URL}/minio-upload?chat_id=${encodeURIComponent(chatId)}&file_extension=${encodeURIComponent(fileExtension)}`,
+      {
+        method: 'POST',
+        headers: authOnlyHeaders(),
+        body: file,
+      }
     );
-    return response.json();
+    let result = {};
+    try {
+      result = await response.json();
+    } catch {
+      // Non-JSON failures (for example an oversized-body rejection) are handled below.
+    }
+    if (!response.ok || result.status !== 'success') {
+      throw new Error(result.error || `Image upload failed (${response.status})`);
+    }
+    return result.object_key;
   },
 
-  // PUT a file directly to MinIO using a presigned URL
-  async uploadFileToMinio(presignedUrl, file) {
-    const url = rewriteMinioHost(presignedUrl);
-    const response = await fetch(url, {
-      method: 'PUT',
-      body: file,
-      headers: { 'Content-Type': file.type || 'application/octet-stream' },
-    });
-    if (!response.ok) throw new Error(`MinIO upload failed: ${response.status}`);
-  },
-
-  // Get a presigned GET URL for displaying a stored image
+  // Fetch a stored image through the backend and expose it as a local blob URL
+  // for use in an <img>. Callers are responsible for revoking the URL.
   async getImageUrl(objectKey) {
     const response = await apiFetch(
-      `${API_BASE_URL}/minio-fetch?object_key=${encodeURIComponent(objectKey)}`,
-      { headers: authHeaders() }
+      `${API_BASE_URL}/minio-object?object_key=${encodeURIComponent(objectKey)}`,
+      { headers: authOnlyHeaders() }
     );
-    const data = await response.json();
-    return rewriteMinioHost(data.url);
+    if (!response.ok) throw new Error('Failed to load image');
+    const blob = await response.blob();
+    return URL.createObjectURL(blob);
   },
 
   // Set/Change password

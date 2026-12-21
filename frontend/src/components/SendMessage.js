@@ -136,10 +136,7 @@ function SendMessage({ chatId, parentId, senderName, onMessageSent }) {
       let minioKey = null;
 
       if (imageFile) {
-        const fileExtension = imageFile.name.split('.').pop();
-        const { upload_url, object_key } = await api.getUploadUrl(chatId, fileExtension);
-        await api.uploadFileToMinio(upload_url, imageFile);
-        minioKey = object_key;
+        minioKey = await api.uploadImage(chatId, imageFile);
       }
 
       const messageContent = { text: content.trim() || '' };

@@ -1,12 +1,14 @@
 use axum::{
     Extension, Json,
+    body::Bytes,
     extract::{self, Query},
-    http::StatusCode,
+    http::{StatusCode, header},
+    response::{IntoResponse, Response},
 };
 use bcrypt::{DEFAULT_COST, hash, verify};
 use bens_chat_shared::{Connect4, Position};
 use minio_rsc::Minio;
-use minio_rsc::client::PresignedArgs;
+use minio_rsc::client::{KeyArgs, PresignedArgs};
 use minio_rsc::provider::StaticProvider;
 use serde::Deserialize;
 use serde_json::{Value, json};
@@ -512,6 +514,66 @@ pub async fn get_user_id_username(
 
 pub const BUCKET: &str = "bucket";
 
+/// Largest image accepted by the server-side upload proxy (about twenty MiB).
+pub const MAX_IMAGE_BYTES: usize = 20971520;
+
+/// Map a client-supplied extension to a canonical extension + safe content type.
+/// Only raster image types are accepted; notably SVG is excluded because serving
+/// it from the app origin would allow script execution.
+fn normalize_image_extension(raw: &str) -> Option<(&'static str, &'static str)> {
+    let ext = raw.trim().trim_start_matches('.').to_ascii_lowercase();
+    match ext.as_str() {
+        "jpg" | "jpeg" | "jpe" | "jfif" | "pjpeg" | "pjp" => Some(("jpg", "image/jpeg")),
+        "png" | "apng" => Some(("png", "image/png")),
+        "gif" => Some(("gif", "image/gif")),
+        "webp" => Some(("webp", "image/webp")),
+        "avif" => Some(("avif", "image/avif")),
+        "bmp" => Some(("bmp", "image/bmp")),
+        "ico" => Some(("ico", "image/x-icon")),
+        "tif" | "tiff" => Some(("tiff", "image/tiff")),
+        "heic" => Some(("heic", "image/heic")),
+        "heif" => Some(("heif", "image/heif")),
+        _ => None,
+    }
+}
+
+fn media_error(status: StatusCode, message: impl Into<String>) -> Response {
+    (
+        status,
+        Json(json!({"status": "error", "error": message.into()})),
+    )
+        .into_response()
+}
+
+/// Clients talk to this backend, not directly to object storage. Use the internal
+/// endpoint whenever it is configured so uploads keep working even when storage
+/// is not exposed to the public internet.
+fn backend_storage_client() -> Minio {
+    match env::var("MINIO_ENDPOINT") {
+        Ok(internal) => build_minio_client_with(&internal, false),
+        Err(_) => build_minio_client(
+            &env::var("MINIO_PUBLIC_ENDPOINT").expect("MINIO_PUBLIC_ENDPOINT not set"),
+        ),
+    }
+}
+
+/// Keys have the form `media/{chat_id}/{uuid}.{ext}`.
+fn media_chat_id(object_key: &str) -> Option<Uuid> {
+    let mut parts = object_key.split('/');
+    if parts.next()? != "media" {
+        return None;
+    }
+    let chat_id = Uuid::parse_str(parts.next()?).ok()?;
+    let file_name = parts.next()?;
+    if file_name.is_empty() || file_name.contains("..") {
+        return None;
+    }
+    if parts.next().is_some() {
+        return None;
+    }
+    Some(chat_id)
+}
+
 pub fn build_minio_client(endpoint: &str) -> Minio {
     let secure = env::var("MINIO_SECURE")
         .map(|v| v == "true")
@@ -573,21 +635,112 @@ pub async fn get_put_url(
         Err(e) => return Json(json!({"status": "error", "error": e.to_string()})),
     }
 
-    let object_key = format!(
-        "media/{}/{}.{}",
-        params.chat_id,
-        Uuid::new_v4(),
-        params.file_extension
-    );
+    let Some((extension, _)) = normalize_image_extension(&params.file_extension) else {
+        return Json(json!({"status": "error", "error": "Unsupported image type"}));
+    };
+    let object_key = format!("media/{}/{}.{}", params.chat_id, Uuid::new_v4(), extension);
     let public_endpoint = env::var("MINIO_PUBLIC_ENDPOINT").expect("MINIO_PUBLIC_ENDPOINT not set");
     let minio = build_minio_client(&public_endpoint);
     match minio
-        .presigned_put_object(PresignedArgs::new(BUCKET, &object_key).expires(15 * 60))
+        .presigned_put_object(PresignedArgs::new(BUCKET, &object_key).expires(900))
         .await
     {
         Ok(url) => Json(json!({"status": "success", "upload_url": url, "object_key": object_key})),
         Err(e) => Json(json!({"status": "error", "error": e.to_string()})),
     }
+}
+
+/// Upload an image through the backend instead of putting it straight into object
+/// storage from the browser. The old presigned-PUT flow depended on every browser
+/// being able to reach MINIO_PUBLIC_ENDPOINT, which fails with a network error
+/// whenever storage is only bound to localhost or lives on a private network.
+pub async fn upload_image(
+    Extension(auth_user): Extension<AuthUser>,
+    extract::State(pool): extract::State<PgPool>,
+    Query(params): Query<UploadUrlQuery>,
+    body: Bytes,
+) -> Response {
+    match is_user_in_chat(&pool, &auth_user.username, &params.chat_id).await {
+        Ok(true) => {}
+        Ok(false) => return media_error(StatusCode::FORBIDDEN, "Forbidden"),
+        Err(e) => return media_error(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()),
+    }
+
+    let Some((extension, content_type)) = normalize_image_extension(&params.file_extension) else {
+        return media_error(StatusCode::BAD_REQUEST, "Unsupported image type");
+    };
+    if body.is_empty() {
+        return media_error(StatusCode::BAD_REQUEST, "Empty upload");
+    }
+    if body.len() > MAX_IMAGE_BYTES {
+        return media_error(StatusCode::PAYLOAD_TOO_LARGE, "Image is too large");
+    }
+
+    let object_key = format!("media/{}/{}.{}", params.chat_id, Uuid::new_v4(), extension);
+    let key = KeyArgs::new(&object_key).content_type(Some(content_type.to_string()));
+    match backend_storage_client().put_object(BUCKET, key, body).await {
+        Ok(()) => (
+            StatusCode::CREATED,
+            Json(json!({"status": "success", "object_key": object_key})),
+        )
+            .into_response(),
+        Err(e) => {
+            eprintln!("failed to upload image to object storage: {e}");
+            media_error(StatusCode::BAD_GATEWAY, "Could not store image")
+        }
+    }
+}
+
+/// Serve a stored image through the backend so viewers do not need direct access
+/// to object storage either. Authentication and chat membership are checked here.
+pub async fn get_image(
+    Extension(auth_user): Extension<AuthUser>,
+    extract::State(pool): extract::State<PgPool>,
+    Query(params): Query<FetchUrlQuery>,
+) -> Response {
+    let Some(chat_id) = media_chat_id(&params.object_key) else {
+        return media_error(StatusCode::BAD_REQUEST, "Invalid object key");
+    };
+    match is_user_in_chat(&pool, &auth_user.username, &chat_id).await {
+        Ok(true) => {}
+        Ok(false) => return media_error(StatusCode::FORBIDDEN, "Forbidden"),
+        Err(e) => return media_error(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()),
+    }
+
+    let object = match backend_storage_client()
+        .get_object(BUCKET, params.object_key.as_str())
+        .await
+    {
+        Ok(object) => object,
+        Err(_) => return media_error(StatusCode::NOT_FOUND, "Image not found"),
+    };
+    let bytes = match object.bytes().await {
+        Ok(bytes) => bytes,
+        Err(e) => {
+            eprintln!("failed to read image from object storage: {e}");
+            return media_error(StatusCode::BAD_GATEWAY, "Could not load image");
+        }
+    };
+
+    // Always derive the response type from our allow-list rather than forwarding
+    // whatever content type an older object happened to be stored with.
+    let content_type = params
+        .object_key
+        .rsplit('.')
+        .next()
+        .and_then(normalize_image_extension)
+        .map(|(_, content_type)| content_type)
+        .unwrap_or("application/octet-stream");
+    (
+        StatusCode::OK,
+        [
+            (header::CONTENT_TYPE, content_type),
+            (header::X_CONTENT_TYPE_OPTIONS, "nosniff"),
+            (header::CACHE_CONTROL, "private, no-store"),
+        ],
+        bytes.to_vec(),
+    )
+        .into_response()
 }
 
 pub async fn get_fetch_url(
@@ -633,6 +786,48 @@ pub async fn get_root_chat_id(pool: &PgPool, message_id: Uuid) -> Result<Uuid, s
     .bind(message_id)
     .fetch_one(pool)
     .await
+}
+
+#[cfg(test)]
+mod media_tests {
+    use super::*;
+
+    #[test]
+    fn normalizes_safe_image_types() {
+        assert_eq!(
+            normalize_image_extension("JPG"),
+            Some(("jpg", "image/jpeg"))
+        );
+        assert_eq!(
+            normalize_image_extension(".jpeg"),
+            Some(("jpg", "image/jpeg"))
+        );
+        assert_eq!(normalize_image_extension("png"), Some(("png", "image/png")));
+        assert_eq!(
+            normalize_image_extension("heic"),
+            Some(("heic", "image/heic"))
+        );
+    }
+
+    #[test]
+    fn rejects_non_raster_or_malformed_extensions() {
+        assert!(normalize_image_extension("svg").is_none());
+        assert!(normalize_image_extension("html").is_none());
+        assert!(normalize_image_extension("png/evil").is_none());
+        assert!(normalize_image_extension("").is_none());
+    }
+
+    #[test]
+    fn parses_generated_media_keys_only() {
+        let chat_id = Uuid::nil();
+        let valid = format!("media/{chat_id}/file.png");
+        assert_eq!(media_chat_id(&valid), Some(chat_id));
+        assert!(media_chat_id(&format!("avatars/{chat_id}/file.png")).is_none());
+        assert!(media_chat_id(&format!("media/{chat_id}")).is_none());
+        assert!(media_chat_id(&format!("media/{chat_id}/../secret")).is_none());
+        assert!(media_chat_id(&format!("media/{chat_id}/file.png/extra")).is_none());
+        assert!(media_chat_id("media/not-a-uuid/file.png").is_none());
+    }
 }
 
 // pub async fn get_all_messages_for_parent

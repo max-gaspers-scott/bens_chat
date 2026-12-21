@@ -104,4 +104,71 @@ describe('api auth helpers', () => {
     expect(api.getToken()).toBeNull();
     expect(unauthorizedCallback).toHaveBeenCalled();
   });
+
+  test('uploadImage proxies the file through the backend API', async () => {
+    api.setToken('token-abc');
+    const file = new File(['image-bytes'], 'photo.PNG', { type: 'image/png' });
+    global.fetch = jest.fn().mockResolvedValue({
+      ok: true,
+      status: 201,
+      json: jest.fn().mockResolvedValue({
+        status: 'success',
+        object_key: 'media/chat-1/uuid.png',
+      }),
+    });
+
+    const objectKey = await api.uploadImage('chat-1', file);
+
+    expect(objectKey).toBe('media/chat-1/uuid.png');
+    expect(fetch).toHaveBeenCalledWith(
+      '/minio-upload?chat_id=chat-1&file_extension=PNG',
+      expect.objectContaining({
+        method: 'POST',
+        headers: { Authorization: 'Bearer token-abc' },
+        body: file,
+      }),
+    );
+  });
+
+  test('uploadImage surfaces the backend error message', async () => {
+    global.fetch = jest.fn().mockResolvedValue({
+      ok: false,
+      status: 415,
+      json: jest.fn().mockResolvedValue({
+        status: 'error',
+        error: 'Unsupported image type',
+      }),
+    });
+
+    await expect(
+      api.uploadImage('chat-1', new File(['x'], 'anim.svg', { type: 'image/svg+xml' })),
+    ).rejects.toThrow('Unsupported image type');
+  });
+
+  test('getImageUrl fetches the image with auth and returns a blob URL', async () => {
+    api.setToken('token-abc');
+    const blob = new Blob(['image-bytes'], { type: 'image/png' });
+    global.fetch = jest.fn().mockResolvedValue({
+      ok: true,
+      status: 200,
+      blob: jest.fn().mockResolvedValue(blob),
+    });
+    const originalCreateObjectURL = URL.createObjectURL;
+    URL.createObjectURL = jest.fn().mockReturnValue('blob:image-url');
+
+    try {
+      const url = await api.getImageUrl('media/chat-1/uuid.png');
+
+      expect(url).toBe('blob:image-url');
+      expect(URL.createObjectURL).toHaveBeenCalledWith(blob);
+      expect(fetch).toHaveBeenCalledWith(
+        '/minio-object?object_key=media%2Fchat-1%2Fuuid.png',
+        expect.objectContaining({
+          headers: { Authorization: 'Bearer token-abc' },
+        }),
+      );
+    } finally {
+      URL.createObjectURL = originalCreateObjectURL;
+    }
+  });
 });

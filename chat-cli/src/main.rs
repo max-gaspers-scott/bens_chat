@@ -7,13 +7,11 @@ use anyhow;
 use bens_chat_shared::{Message, Position, base_url};
 use clap::builder::Str;
 
-// will deprecate
-use cool_cli_input::get_input;
 use lazy_writer;
 
 use regex::Regex;
 
-use futures_util::{FutureExt, StreamExt};
+use futures_util::{FutureExt, StreamExt, future::lazy};
 use inquire::{
     Editor, Text, TextPromptAction,
     error::InquireResult,
@@ -176,7 +174,7 @@ impl Window {
             Regex::new(r"\d+").unwrap(),
         ));
 
-        let email = Some(get_input("what's your email"));
+        let email = Some(lazy_writer::user_input("what's your email"));
 
         let password_hash = inquire::Password::new("what password").prompt().unwrap();
         // hash it
@@ -208,9 +206,8 @@ impl Window {
         }
         .unwrap();
         println!("make a chat");
-        let title = get_input("your root message title: ");
+        let title = lazy_writer::user_input("your root message title: ");
 
-        let title = title.trim();
         let content = serde_json::json!({
             "text": title,
         });
@@ -234,7 +231,7 @@ impl Window {
 
         // add users to chat
         //
-        let other_user_name = get_input("who do you want to chat with").trim().to_string();
+        let other_user_name = lazy_writer::user_input("who do you want to chat with");
 
         let other_user = ChatParticipant {
             chat_id: msg_id,
@@ -248,7 +245,7 @@ impl Window {
         Action::MakeChat
     }
     async fn handel_login(&mut self) -> Action {
-        if get_input("make a new account? y/n").trim() == "y" {
+        if lazy_writer::user_input("make a new account? y/n") == "y" {
             println!("new account");
             return Action::SignUp;
         }
@@ -288,18 +285,18 @@ impl Window {
         }
 
         loop {
-            let chat_name = get_input("what chat do you want to see (or 'n' for new chat)");
-            let input = chat_name.trim();
-            if input == "n" {
+            let chat_name =
+                lazy_writer::user_input("what chat do you want to see (or 'n' for new chat)");
+            if chat_name == "n" {
                 return Action::MakeChat;
             }
 
-            if let Some(&selected_id) = hashmap.get(input) {
+            if let Some(&selected_id) = hashmap.get(&chat_name) {
                 return Action::GotoConversation {
                     chat_id: selected_id,
                 };
             } else {
-                println!("Chat '{}' not found. Please try again.", input);
+                println!("Chat '{}' not found. Please try again.", chat_name);
             }
         }
     }
@@ -318,25 +315,15 @@ impl Window {
         loop {
             let mut messages = get_and_show_msg(login_stuff, &chat_id).await;
             println!("------------------");
-            let message = lazy_writer::get_input("your message: ");
+            let message = lazy_writer::user_input("your message: ");
             let input = str_to_comand(&message);
 
             let content = serde_json::json!({
                 "text": message.trim(),
             });
-            // let msg = SendMesage {
-            //     sender_name: login_stuff.username.clone(),
-            //     parent_id: Some(chat_id),
-            //     content,
-            // };
-            // TODO: make match statment on input
             let msg = create_message(content);
 
             if !message.trim().starts_with("/") {
-                // match send_message(login_stuff, &msg).await {
-                //     Ok(_) => {}
-                //     Err(e) => print!("error sendimg message: {e}"),
-                // }
                 if let Err(e) = send_message(login_stuff, &msg).await {
                     println!("error sendimg message: {e}");
                 }
@@ -385,39 +372,9 @@ impl Window {
                         ..msg
                     };
 
-                    send_message(login_stuff, &board_messge).await;
+                    let _ = send_message(login_stuff, &board_messge).await;
                     continue;
                 }
-
-                // input == SlashCommands::fdsa {
-                //     let mut name_buff = String::new();
-                //     println!("what was the name of the message to update");
-                //     std::io::stdin().read_line(&mut name_buff).unwrap();
-                //     let msg_name = name_buff.trim();
-                //
-                //     let mut buff = String::new();
-                //
-                //     println!("what is the new content");
-                //     std::io::stdin().read_line(&mut buff).unwrap();
-                //     let input = buff.trim();
-                //     let content = serde_json::json!({
-                //           "content": { "text": input.trim() }
-                //     });
-                //
-                //     let update_res =
-                //         update_message(login_stuff, &content, String::from(msg_name)).await;
-                //     println!("messge name: {msg_name}");
-                //     println!("new text: {input}");
-                //
-                //     println!("contenet: {:?}", content);
-                //
-                //     match update_res {
-                //         Ok(_) => {}
-                //         Err(e) => println!("error updeteing message: {e}"),
-                //     }
-                //
-                //     continue;
-                // }
                 SlashCommands::UpdateConn4 => {
                     let mut name_buff = String::new();
                     println!("what was the name of the message to update");
@@ -625,7 +582,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
 
 async fn user_login() -> Result<LoginPayload, reqwest::Error> {
     loop {
-        let name = lazy_writer::get_input("what is your name");
+        let name = lazy_writer::user_input("what is your name");
 
         let password = inquire::Password::new("what is your password")
             .prompt()

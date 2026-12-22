@@ -25,7 +25,8 @@ uuid = { version = "1", features = [
 ] } # For UUID generation and serialization
 tempfile = "3.3"
 anyhow = "1.0"
-minio-rsc = "0.2.6"
+aws-sdk-s3 = "1"
+aws-credential-types = { version = "1", features = ["hardcoded-credentials"] }
 reqwest = { version = "0.11", features = ["json"] }
 tower-http = { version = "0.5", features = ["cors", "fs"] } # For CorsLayer
 tower = "0.5.2"

@@ -55,7 +55,10 @@ impl Showable for ImgMessage {
     async fn show(&self) {
         println!("running image interface");
         let path = self.url.clone();
-        let url = &format!("{BASE_URL}/minio-fetch?object_key={}", path);
+        // from backend:
+        // let object_key = format!("media/{}/{}.{}", params.chat_id, Uuid::new_v4(), extension);
+        dbg!(&path);
+        let url = &format!("{BASE_URL}/media-fetch?object_key={}", path);
         let img = download_img_from_db(url).await;
         let conf = viuer::Config {
             absolute_offset: false,
@@ -111,9 +114,20 @@ async fn download_img_from_db(url: &str) -> DynamicImage {
     let res: Img = res.json().await.map_err(|e| println!("{e}")).unwrap();
 
     let presigned_url = res.url;
+    // let presigned_url = presigned_url.replace("localhost:9000", "bens-chat.team-stingray.com");
+
+    // let presigned_url = presigned_url.replace("bucket/media", "media-object?object_key=");
+    dbg!(&presigned_url);
     let client = reqwest::Client::new();
-    let response = client.get(&presigned_url).send().await.unwrap();
+    let response = client
+        .get(&presigned_url)
+        .bearer_auth(login.token.clone())
+        .send()
+        .await
+        .unwrap();
+    // dbg!(&response);
     let bytes = response.bytes().await.unwrap();
+    // dbg!(&bytes);
 
     image::load_from_memory(&bytes).expect("Failed to load image from memory")
 }

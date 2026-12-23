@@ -96,7 +96,6 @@ mod tests {
 
     #[test]
     fn token_round_trip_preserves_user_identity() {
-        let user_id = Uuid::new_v4();
         let token = create_token("alice").expect("token should be created");
         let auth_user = validate_token(&token).expect("token should validate");
 

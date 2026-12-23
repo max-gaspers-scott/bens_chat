@@ -31,14 +31,14 @@ pub fn routes() -> Router<PgPool> {
                 .patch(axum_handelers::update_message), // .patch(axum_handelers::update_connect),
         )
         .route("/password-set", post(axum_handelers::set_password))
-        .route("/minio-fetch", get(axum_handelers::get_fetch_url))
-        .route("/minio-post", get(axum_handelers::get_put_url))
+        .route("/media-fetch", get(axum_handelers::get_fetch_url))
+        .route("/media-post", get(axum_handelers::get_put_url))
         .route(
-            "/minio-upload",
+            "/media-upload",
             post(axum_handelers::upload_image)
                 .layer(DefaultBodyLimit::max(axum_handelers::MAX_IMAGE_BYTES)),
         )
-        .route("/minio-object", get(axum_handelers::get_image))
+        .route("/media-object", get(axum_handelers::get_image))
         .layer(middleware::from_fn(auth::authorize));
 
     Router::new().merge(public_routes).merge(protected_routes)

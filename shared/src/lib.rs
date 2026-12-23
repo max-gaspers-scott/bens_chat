@@ -66,19 +66,18 @@ pub struct SendMessage {
     pub sender_name: String,
     pub parent_id: Option<uuid::Uuid>,
     pub content: serde_json::Value,
+    pub token: String,
 }
 
 impl SendMessage {
-    pub async fn send(
-        &self,
-        token: String,
-        url: String,
-    ) -> Result<uuid::Uuid, Box<dyn std::error::Error + Send + Sync>> {
+    pub async fn send(&self) -> Result<uuid::Uuid, Box<dyn std::error::Error + Send + Sync>> {
         let client = reqwest::Client::new();
+
+        let url = format!("{}/messages", base_url());
         let responce = client
             .post(url)
             .json(self)
-            .bearer_auth(token)
+            .bearer_auth(&self.token)
             .send()
             .await?
             .error_for_status()?;
@@ -91,12 +90,13 @@ impl SendMessage {
     // love curry
     pub fn make_send_message_creater(
         parent_id: uuid::Uuid,
-        user_name: String,
+        login: &LoginPayload,
     ) -> impl Fn(serde_json::Value) -> SendMessage {
         move |content: serde_json::Value| SendMessage {
-            sender_name: user_name.to_string(),
+            sender_name: login.username.to_string(),
             parent_id: Some(parent_id),
             content,
+            token: login.token.to_string(),
         }
     }
 }
@@ -375,7 +375,7 @@ struct LoginResponse {
     status: String,
 }
 #[derive(Clone, Deserialize, Debug)]
-struct LoginPayload {
+pub struct LoginPayload {
     token: String,
     username: String,
 }
@@ -529,5 +529,5 @@ impl Bot {
             }
             std::thread::sleep(Duration::from_secs(3));
         }
-}
+    }
 }

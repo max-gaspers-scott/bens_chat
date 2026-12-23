@@ -234,7 +234,7 @@ export const api = {
     const fileName = file.name || '';
     const fileExtension = fileName.includes('.') ? fileName.split('.').pop() : '';
     const response = await apiFetch(
-      `${API_BASE_URL}/minio-upload?chat_id=${encodeURIComponent(chatId)}&file_extension=${encodeURIComponent(fileExtension)}`,
+      `${API_BASE_URL}/media-upload?chat_id=${encodeURIComponent(chatId)}&file_extension=${encodeURIComponent(fileExtension)}`,
       {
         method: 'POST',
         headers: authOnlyHeaders(),
@@ -257,7 +257,7 @@ export const api = {
   // for use in an <img>. Callers are responsible for revoking the URL.
   async getImageUrl(objectKey) {
     const response = await apiFetch(
-      `${API_BASE_URL}/minio-object?object_key=${encodeURIComponent(objectKey)}`,
+      `${API_BASE_URL}/media-object?object_key=${encodeURIComponent(objectKey)}`,
       { headers: authOnlyHeaders() }
     );
     if (!response.ok) throw new Error('Failed to load image');

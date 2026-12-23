@@ -30,7 +30,7 @@ services:
       - "9000:9000"  # API endpoint
       - "9001:9001"  # Console
     volumes:
-      - bens_chat2_minio_data:/data
+      - bens_chat2_rustfs_data:/data
 
 
 
@@ -41,6 +41,11 @@ services:
       - "9822:8081"
     env_file:
       - ${APP_ENV_FILE}
+    environment:
+      # Must match the rustfs service above.
+      RUSTFS_ACCESS_KEY: rustfsadmin
+      RUSTFS_SECRET_KEY: rustfsadmin
+      S3_ENDPOINT: "rustfs:9000"
     depends_on:
       db:
         condition: service_healthy
@@ -54,4 +59,4 @@ services:
 
 volumes:
   bens_chat2_postgres_data:
-  bens_chat2_minio_data:
+  bens_chat2_rustfs_data:

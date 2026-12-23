@@ -28,7 +28,7 @@ services:
     ports:
       - "127.0.0.1:9000:9000"
     volumes:
-      - bens_chat2_minio_data:/data
+      - bens_chat2_rustfs_data:/data
 
   app:
     image: maxthemerman/bens_chat2-app:0.1.12
@@ -37,9 +37,16 @@ services:
       - "9821:8081"
     env_file:
       - ${APP_ENV_FILE}
+    environment:
+      # Use the same credentials RustFS is started with, so they can't drift apart.
+      RUSTFS_ACCESS_KEY: ${RUSTFS_ACCESS_KEY:?set RUSTFS_ACCESS_KEY}
+      RUSTFS_SECRET_KEY: ${RUSTFS_SECRET_KEY:?set RUSTFS_SECRET_KEY}
+      S3_ENDPOINT: "rustfs:9000"
     depends_on:
       db:
         condition: service_healthy
+      rustfs:
+        condition: service_started
     restart: on-failure
     healthcheck:
       test: ["CMD", "curl", "-f", "http://localhost:8081/health"]
@@ -50,4 +57,4 @@ services:
 
 volumes:
   bens_chat2_postgres_data:
-  bens_chat2_minio_data:
+  bens_chat2_rustfs_data:

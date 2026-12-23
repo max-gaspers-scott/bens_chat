@@ -77,7 +77,7 @@ cp .env.example .env   # fill in your values
 docker compose up
 ```
 
-Compose brings up PostgreSQL, RustFS (S3-compatible storage for uploads), and the app, which serves the web client and API on `http://localhost:9821`. At minimum, set real values in `.env` for the database credentials, `JWT_SECRET`, the RustFS/MinIO keys, and `CORS_ALLOWED_ORIGINS` for your deployment's public URL. See [`.env.example`](.env.example) for the full list, including the Cloudflare Tunnel production notes.
+Compose brings up PostgreSQL, RustFS (S3-compatible storage for uploads), and the app, which serves the web client and API on `http://localhost:9821`. At minimum, set real values in `.env` for the database credentials, `JWT_SECRET`, the RustFS keys, and `CORS_ALLOWED_ORIGINS` for your deployment's public URL. See [`.env.example`](.env.example) for the full list, including the Cloudflare Tunnel production notes.
 
 ## Contributing
 

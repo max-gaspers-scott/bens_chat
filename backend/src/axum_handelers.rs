@@ -1,3 +1,10 @@
+use aws_sdk_s3::{
+    Client as S3Client,
+    config::{BehaviorVersion, Credentials, Region},
+    error::DisplayErrorContext,
+    presigning::PresigningConfig,
+    primitives::ByteStream,
+};
 use axum::{
     Extension, Json,
     body::Bytes,
@@ -7,9 +14,6 @@ use axum::{
 };
 use bcrypt::{DEFAULT_COST, hash, verify};
 use bens_chat_shared::{Connect4, Position};
-use minio_rsc::Minio;
-use minio_rsc::client::{KeyArgs, PresignedArgs};
-use minio_rsc::provider::StaticProvider;
 use serde::Deserialize;
 use serde_json::{Value, json};
 use socketioxide::SocketIo;
@@ -548,12 +552,12 @@ fn media_error(status: StatusCode, message: impl Into<String>) -> Response {
 /// Clients talk to this backend, not directly to object storage. Use the internal
 /// endpoint whenever it is configured so uploads keep working even when storage
 /// is not exposed to the public internet.
-fn backend_storage_client() -> Minio {
-    match env::var("MINIO_ENDPOINT") {
-        Ok(internal) => build_minio_client_with(&internal, false),
-        Err(_) => build_minio_client(
-            &env::var("MINIO_PUBLIC_ENDPOINT").expect("MINIO_PUBLIC_ENDPOINT not set"),
-        ),
+fn backend_storage_client() -> S3Client {
+    match env::var("S3_ENDPOINT") {
+        Ok(internal) => build_s3_client_with(&internal, false),
+        Err(_) => {
+            build_s3_client(&env::var("S3_PUBLIC_ENDPOINT").expect("S3_PUBLIC_ENDPOINT not set"))
+        }
     }
 }
 
@@ -574,50 +578,68 @@ fn media_chat_id(object_key: &str) -> Option<Uuid> {
     Some(chat_id)
 }
 
-pub fn build_minio_client(endpoint: &str) -> Minio {
-    let secure = env::var("MINIO_SECURE")
-        .map(|v| v == "true")
-        .unwrap_or(false);
-    build_minio_client_with(endpoint, secure)
+pub fn build_s3_client(endpoint: &str) -> S3Client {
+    let secure = env::var("S3_SECURE").map(|v| v == "true").unwrap_or(false);
+    build_s3_client_with(endpoint, secure)
 }
 
-fn build_minio_client_with(endpoint: &str, secure: bool) -> Minio {
-    let access_key = env::var("MINIO_ACCESS_KEY").expect("MINIO_ACCESS_KEY not set");
-    let secret_key = env::var("MINIO_SECRET_KEY").expect("MINIO_SECRET_KEY not set");
-    let provider = StaticProvider::new(&access_key, &secret_key, None);
-    Minio::builder()
-        .endpoint(endpoint)
-        .provider(provider)
-        .secure(secure)
-        .build()
-        .unwrap()
+fn build_s3_client_with(endpoint: &str, secure: bool) -> S3Client {
+    let access_key = env::var("RUSTFS_ACCESS_KEY").expect("RUSTFS_ACCESS_KEY not set");
+    let secret_key = env::var("RUSTFS_SECRET_KEY").expect("RUSTFS_SECRET_KEY not set");
+    let region = env::var("S3_REGION").unwrap_or_else(|_| "us-east-1".to_string());
+    // Endpoints are configured as `host:port`; add a scheme unless one is given.
+    let endpoint_url = if endpoint.starts_with("http://") || endpoint.starts_with("https://") {
+        endpoint.to_string()
+    } else if secure {
+        format!("https://{endpoint}")
+    } else {
+        format!("http://{endpoint}")
+    };
+    let credentials = Credentials::from_keys(access_key, secret_key, None);
+    let config = aws_sdk_s3::Config::builder()
+        .behavior_version(BehaviorVersion::latest())
+        .region(Region::new(region))
+        .endpoint_url(endpoint_url)
+        .credentials_provider(credentials)
+        // RustFS serve buckets as paths, not subdomains.
+        .force_path_style(true)
+        .build();
+    S3Client::from_conf(config)
 }
 
 /// Create the storage bucket if it doesn't exist yet. Retries for a while because
 /// the object store (RustFS) may still be starting when the backend boots.
-/// Uses the internal MINIO_ENDPOINT (plain http on the docker network) when set,
+/// Uses the internal S3_ENDPOINT (plain http on the docker network) when set,
 /// otherwise the public endpoint.
 pub async fn ensure_bucket() {
-    let minio = match env::var("MINIO_ENDPOINT") {
-        Ok(internal) => build_minio_client_with(&internal, false),
-        Err(_) => build_minio_client(
-            &env::var("MINIO_PUBLIC_ENDPOINT").expect("MINIO_PUBLIC_ENDPOINT not set"),
-        ),
+    let s3 = match env::var("S3_ENDPOINT") {
+        Ok(internal) => build_s3_client_with(&internal, false),
+        Err(_) => {
+            build_s3_client(&env::var("S3_PUBLIC_ENDPOINT").expect("S3_PUBLIC_ENDPOINT not set"))
+        }
     };
     for attempt in 1..=30 {
-        match minio.bucket_exists(BUCKET).await {
-            Ok(true) => {
+        match s3.head_bucket().bucket(BUCKET).send().await {
+            Ok(_) => {
                 println!("storage bucket '{BUCKET}' ready");
                 return;
             }
-            Ok(false) => match minio.make_bucket(BUCKET, false).await {
-                Ok(_) => {
-                    println!("created storage bucket '{BUCKET}'");
-                    return;
+            Err(e) if e.as_service_error().is_some_and(|se| se.is_not_found()) => {
+                match s3.create_bucket().bucket(BUCKET).send().await {
+                    Ok(_) => {
+                        println!("created storage bucket '{BUCKET}'");
+                        return;
+                    }
+                    Err(e) => println!(
+                        "failed to create bucket '{BUCKET}' (attempt {attempt}): {}",
+                        DisplayErrorContext(&e)
+                    ),
                 }
-                Err(e) => println!("failed to create bucket '{BUCKET}' (attempt {attempt}): {e}"),
-            },
-            Err(e) => println!("object store not reachable (attempt {attempt}): {e}"),
+            }
+            Err(e) => println!(
+                "object store not reachable (attempt {attempt}): {}",
+                DisplayErrorContext(&e)
+            ),
         }
         tokio::time::sleep(std::time::Duration::from_secs(2)).await;
     }
@@ -639,20 +661,27 @@ pub async fn get_put_url(
         return Json(json!({"status": "error", "error": "Unsupported image type"}));
     };
     let object_key = format!("media/{}/{}.{}", params.chat_id, Uuid::new_v4(), extension);
-    let public_endpoint = env::var("MINIO_PUBLIC_ENDPOINT").expect("MINIO_PUBLIC_ENDPOINT not set");
-    let minio = build_minio_client(&public_endpoint);
-    match minio
-        .presigned_put_object(PresignedArgs::new(BUCKET, &object_key).expires(900))
+    let public_endpoint = env::var("S3_PUBLIC_ENDPOINT").expect("S3_PUBLIC_ENDPOINT not set");
+    let s3 = build_s3_client(&public_endpoint);
+    let presign = PresigningConfig::expires_in(std::time::Duration::from_secs(900))
+        .expect("valid presign duration");
+    match s3
+        .put_object()
+        .bucket(BUCKET)
+        .key(&object_key)
+        .presigned(presign)
         .await
     {
-        Ok(url) => Json(json!({"status": "success", "upload_url": url, "object_key": object_key})),
-        Err(e) => Json(json!({"status": "error", "error": e.to_string()})),
+        Ok(req) => {
+            Json(json!({"status": "success", "upload_url": req.uri(), "object_key": object_key}))
+        }
+        Err(e) => Json(json!({"status": "error", "error": DisplayErrorContext(&e).to_string()})),
     }
 }
 
 /// Upload an image through the backend instead of putting it straight into object
 /// storage from the browser. The old presigned-PUT flow depended on every browser
-/// being able to reach MINIO_PUBLIC_ENDPOINT, which fails with a network error
+/// being able to reach S3_PUBLIC_ENDPOINT, which fails with a network error
 /// whenever storage is only bound to localhost or lives on a private network.
 pub async fn upload_image(
     Extension(auth_user): Extension<AuthUser>,
@@ -677,15 +706,25 @@ pub async fn upload_image(
     }
 
     let object_key = format!("media/{}/{}.{}", params.chat_id, Uuid::new_v4(), extension);
-    let key = KeyArgs::new(&object_key).content_type(Some(content_type.to_string()));
-    match backend_storage_client().put_object(BUCKET, key, body).await {
-        Ok(()) => (
+    match backend_storage_client()
+        .put_object()
+        .bucket(BUCKET)
+        .key(&object_key)
+        .content_type(content_type)
+        .body(ByteStream::from(body))
+        .send()
+        .await
+    {
+        Ok(_) => (
             StatusCode::CREATED,
             Json(json!({"status": "success", "object_key": object_key})),
         )
             .into_response(),
         Err(e) => {
-            eprintln!("failed to upload image to object storage: {e}");
+            eprintln!(
+                "failed to upload image to object storage: {}",
+                DisplayErrorContext(&e)
+            );
             media_error(StatusCode::BAD_GATEWAY, "Could not store image")
         }
     }
@@ -708,14 +747,17 @@ pub async fn get_image(
     }
 
     let object = match backend_storage_client()
-        .get_object(BUCKET, params.object_key.as_str())
+        .get_object()
+        .bucket(BUCKET)
+        .key(&params.object_key)
+        .send()
         .await
     {
         Ok(object) => object,
         Err(_) => return media_error(StatusCode::NOT_FOUND, "Image not found"),
     };
-    let bytes = match object.bytes().await {
-        Ok(bytes) => bytes,
+    let bytes = match object.body.collect().await {
+        Ok(data) => data.into_bytes(),
         Err(e) => {
             eprintln!("failed to read image from object storage: {e}");
             return media_error(StatusCode::BAD_GATEWAY, "Could not load image");
@@ -764,14 +806,19 @@ pub async fn get_fetch_url(
         Err(e) => return Json(json!({"status": "error", "error": e.to_string()})),
     }
 
-    let public_endpoint = env::var("MINIO_PUBLIC_ENDPOINT").expect("MINIO_PUBLIC_ENDPOINT not set");
-    let minio = build_minio_client(&public_endpoint);
-    match minio
-        .presigned_get_object(PresignedArgs::new(BUCKET, &params.object_key).expires(3600))
+    let public_endpoint = env::var("S3_PUBLIC_ENDPOINT").expect("S3_PUBLIC_ENDPOINT not set");
+    let s3 = build_s3_client(&public_endpoint);
+    let presign = PresigningConfig::expires_in(std::time::Duration::from_secs(3600))
+        .expect("valid presign duration");
+    match s3
+        .get_object()
+        .bucket(BUCKET)
+        .key(&params.object_key)
+        .presigned(presign)
         .await
     {
-        Ok(url) => Json(json!({"status": "success", "url": url})),
-        Err(e) => Json(json!({"status": "error", "error": e.to_string()})),
+        Ok(req) => Json(json!({"status": "success", "url": req.uri()})),
+        Err(e) => Json(json!({"status": "error", "error": DisplayErrorContext(&e).to_string()})),
     }
 }
 

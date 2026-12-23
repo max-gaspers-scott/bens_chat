@@ -133,14 +133,14 @@ function SendMessage({ chatId, parentId, senderName, onMessageSent }) {
     setLoading(true);
 
     try {
-      let minioKey = null;
+      let imageKey = null;
 
       if (imageFile) {
-        minioKey = await api.uploadImage(chatId, imageFile);
+        imageKey = await api.uploadImage(chatId, imageFile);
       }
 
       const messageContent = { text: content.trim() || '' };
-      if (minioKey) messageContent.url = minioKey;
+      if (imageKey) messageContent.url = imageKey;
 
       const result = await api.sendMessage({
         sender_name: senderName,

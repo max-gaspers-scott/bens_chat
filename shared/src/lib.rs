@@ -376,8 +376,8 @@ struct LoginResponse {
 }
 #[derive(Clone, Deserialize, Debug)]
 pub struct LoginPayload {
-    token: String,
-    username: String,
+    pub token: String,
+    pub username: String,
 }
 
 /// Uses a blocking client, so call it outside of an async runtime

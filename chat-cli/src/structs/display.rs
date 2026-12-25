@@ -55,10 +55,13 @@ impl Showable for ImgMessage {
     async fn show(&self) {
         println!("running image interface");
         let path = self.url.clone();
+        let path = &path.replace("media/", "");
+        dbg!(path);
         // from backend:
         // let object_key = format!("media/{}/{}.{}", params.chat_id, Uuid::new_v4(), extension);
-        dbg!(&path);
-        let url = &format!("{BASE_URL}/media-fetch?object_key={}", path);
+        let path = "media%2F72348e47-8f50-4797-b2db-104e0057c5b6%2F126b53f3-17e6-4dd9-8abf-7a6482fa78c2.png";
+        let url = &format!("{BASE_URL}/media-boject/object_key={}", path);
+
         let img = download_img_from_db(url).await;
         let conf = viuer::Config {
             absolute_offset: false,
@@ -104,19 +107,23 @@ struct Img {
 async fn download_img_from_db(url: &str) -> DynamicImage {
     let login = get_current_login().expect("No current login payload found");
     let client = Client::new();
-
+    println!("about to request");
     let res = client
         .get(url)
         .bearer_auth(login.token.clone())
         .send()
         .await
         .expect("could not get playload");
-    let res: Img = res.json().await.map_err(|e| println!("{e}")).unwrap();
-
+    dbg!(&res);
+    let res: Img = res
+        .json()
+        .await
+        .map_err(|e| println!("to json: {e}"))
+        .unwrap();
     let presigned_url = res.url;
-    // let presigned_url = presigned_url.replace("localhost:9000", "bens-chat.team-stingray.com");
+    let presigned_url = presigned_url.replace("localhost:9000", "bens-chat.team-stingray.com");
 
-    // let presigned_url = presigned_url.replace("bucket/media", "media-object?object_key=");
+    let presigned_url = presigned_url.replace("bucket/media", "media-object?object_key=");
     dbg!(&presigned_url);
     let client = reqwest::Client::new();
     let response = client

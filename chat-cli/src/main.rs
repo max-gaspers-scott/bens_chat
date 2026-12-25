@@ -85,9 +85,9 @@ struct LoginResponse {
     status: String,
 }
 #[derive(Clone, Deserialize, Debug)]
-struct LoginPayload {
-    token: String,
-    username: String,
+pub struct LoginPayload {
+    pub token: String,
+    pub username: String,
 }
 
 #[derive(Debug, serde::Deserialize)]
@@ -215,6 +215,7 @@ impl Window {
             print!("{}[2J{}[1;1H", 27 as char, 27 as char);
             return Action::GotoChats;
         }
+
         let msg = SendMesage {
             sender_name: login_stuff.username.clone(),
             parent_id: None,
@@ -307,8 +308,8 @@ impl Window {
 
         //TODO: get rid of this lodinPayload in this file and just get it form shared
         let login = BCLogin {
-            token: login_stuff.token,
-            username: login_stuff.username,
+            token: login_stuff.token.clone(),
+            username: login_stuff.username.clone(),
         };
         let create_message = SendMessage::make_send_message_creater(chat_id, &login);
         loop {

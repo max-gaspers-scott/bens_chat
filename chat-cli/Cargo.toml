@@ -18,7 +18,7 @@ categories = ["command-line-utilities", "development-tools::cargo-plugins"]
 
 [dependencies]
 bens-chat-shared = { version = "0.2.0", path = "../shared" }
-reqwest = { version = "0.13", features = ["json", "form", "stream"] }
+reqwest = { version = "0.13", features = ["json", "form", "query", "stream"] }
 serde = { version = "1.0.228", features = ["derive"] }
 serde_json = "1.0.149"
 uuid = { version = "1.23.1", features = ["serde", "v4"] }
@@ -26,7 +26,7 @@ tokio = { version = "1", features = ["full", "time"] }
 clap = { version = "4.5.56", features = ["derive"] }
 rust_socketio = { version = "0.6.0", features = ["async"] }
 chrono = { version = "0.4", features = ["serde"] }                    # For Utc
-viuer = { version = "0.11.0", features = ["print-file"] }
+viuer = { version = "0.11.0", features = ["print-file", "icy_sixel"] }
 image = "0.25.10"
 termimad = "0.31"                                                     # Use the latest version available
 futures-util = "0.3.32"

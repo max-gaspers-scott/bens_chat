@@ -53,16 +53,20 @@ impl Showable for UnsuportedMsg {
 
 impl Showable for ImgMessage {
     async fn show(&self) {
-        println!("running image interface");
-        let path = self.url.clone();
-        let url = &format!("{BASE_URL}/minio-fetch?object_key={}", path);
-        let img = download_img_from_db(url).await;
-        let conf = viuer::Config {
-            absolute_offset: false,
-            ..Default::default()
-        };
-        println!("img: ");
-        viuer::print(&img, &conf).expect("Image printing failed.");
+        // `url` holds the object key, e.g. "media/{chat_id}/{uuid}.{ext}".
+        match download_img_from_db(&self.url).await {
+            Ok(img) => {
+                let conf = viuer::Config {
+                    absolute_offset: false,
+                    ..Default::default()
+                };
+                println!("img: ");
+                if let Err(e) = viuer::print(&img, &conf) {
+                    println!("could not print image: {e}");
+                }
+            }
+            Err(e) => println!("could not load image: {e}"),
+        }
     }
 }
 
@@ -93,27 +97,20 @@ impl Showable for Connect4 {
     }
 }
 
-#[derive(serde::Deserialize)]
-struct Img {
-    url: String,
-}
-
-async fn download_img_from_db(url: &str) -> DynamicImage {
-    let login = get_current_login().expect("No current login payload found");
-    let client = Client::new();
-
-    let res = client
-        .get(url)
-        .bearer_auth(login.token.clone())
+/// Fetch an image through the backend's `/media-object` endpoint, which checks
+/// chat membership and returns the raw image bytes (no presigned URL involved).
+async fn download_img_from_db(object_key: &str) -> Result<DynamicImage, String> {
+    let login = get_current_login().ok_or("No current login payload found")?;
+    let bytes = Client::new()
+        .get(format!("{BASE_URL}/media-object"))
+        .query(&[("object_key", object_key)])
+        .bearer_auth(&login.token)
         .send()
         .await
-        .expect("could not get playload");
-    let res: Img = res.json().await.map_err(|e| println!("{e}")).unwrap();
-
-    let presigned_url = res.url;
-    let client = reqwest::Client::new();
-    let response = client.get(&presigned_url).send().await.unwrap();
-    let bytes = response.bytes().await.unwrap();
-
-    image::load_from_memory(&bytes).expect("Failed to load image from memory")
+        .and_then(|r| r.error_for_status())
+        .map_err(|e| e.to_string())?
+        .bytes()
+        .await
+        .map_err(|e| e.to_string())?;
+    image::load_from_memory(&bytes).map_err(|e| e.to_string())
 }

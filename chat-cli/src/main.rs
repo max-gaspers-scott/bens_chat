@@ -4,7 +4,7 @@ use crate::{
     structs::{Connect4, SendableContent::Con4, Showable, *},
 };
 use anyhow;
-use bens_chat_shared::{Message, Position, base_url};
+use bens_chat_shared::{LoginPayload as BCLogin, Message, Position, base_url};
 use clap::builder::Str;
 
 use lazy_writer;
@@ -85,9 +85,9 @@ struct LoginResponse {
     status: String,
 }
 #[derive(Clone, Deserialize, Debug)]
-struct LoginPayload {
-    token: String,
-    username: String,
+pub struct LoginPayload {
+    pub token: String,
+    pub username: String,
 }
 
 #[derive(Debug, serde::Deserialize)]
@@ -215,22 +215,17 @@ impl Window {
             print!("{}[2J{}[1;1H", 27 as char, 27 as char);
             return Action::GotoChats;
         }
+
         let msg = SendMesage {
             sender_name: login_stuff.username.clone(),
             parent_id: None,
             content,
+            token: login_stuff.token.clone(),
         };
 
-        let msg_id = match send_message(login_stuff, &msg).await {
-            Ok(PostMsgRes { data }) => data.message_id,
-            Err(e) => {
-                println!("error sendimg message: {e}");
-                return Action::GotoChats;
-            }
-        };
+        let msg_id = msg.send().await.expect("could not post new chat");
 
         // add users to chat
-        //
         let other_user_name = lazy_writer::user_input("who do you want to chat with");
 
         let other_user = ChatParticipant {
@@ -310,23 +305,26 @@ impl Window {
             }
         }
         .unwrap();
-        let create_message =
-            SendMessage::make_send_message_creater(chat_id, login_stuff.username.clone());
+
+        //TODO: get rid of this lodinPayload in this file and just get it form shared
+        let login = BCLogin {
+            token: login_stuff.token.clone(),
+            username: login_stuff.username.clone(),
+        };
+        let create_message = SendMessage::make_send_message_creater(chat_id, &login);
         loop {
             let mut messages = get_and_show_msg(login_stuff, &chat_id).await;
             println!("------------------");
-            let message = lazy_writer::user_input("your message: ");
-            let input = str_to_comand(&message);
+            let users_text = lazy_writer::user_input("your message: ");
+            let input = str_to_comand(&users_text);
 
             let content = serde_json::json!({
-                "text": message.trim(),
+                "text": &users_text.trim(),
             });
             let msg = create_message(content);
 
-            if !message.trim().starts_with("/") {
-                if let Err(e) = send_message(login_stuff, &msg).await {
-                    println!("error sendimg message: {e}");
-                }
+            if !users_text.trim().starts_with("/") {
+                msg.send().await.expect("could not post message");
             }
 
             match input {
@@ -372,7 +370,7 @@ impl Window {
                         ..msg
                     };
 
-                    let _ = send_message(login_stuff, &board_messge).await;
+                    let _ = board_messge.send().await;
                     continue;
                 }
                 SlashCommands::UpdateConn4 => {
@@ -488,23 +486,23 @@ struct PostMsgData {
 struct PostMsgRes {
     data: PostMsgData,
 }
-async fn send_message(
-    login: &LoginPayload,
-    message: &SendMesage,
-) -> Result<PostMsgRes, reqwest::Error> {
-    let url = format!("{}/messages", base_url());
-    let client = reqwest::Client::new();
-
-    let response = client
-        .post(url)
-        .json(message)
-        .bearer_auth(login.token.clone())
-        .send()
-        .await?;
-
-    let parsed_res = response.json::<PostMsgRes>().await?;
-    Ok(parsed_res)
-}
+// async fn send_message(
+//     login: &LoginPayload,
+//     message: &SendMesage,
+// ) -> Result<PostMsgRes, reqwest::Error> {
+//     let url = format!("{}/messages", base_url());
+//     let client = reqwest::Client::new();
+//
+//     let response = client
+//         .post(url)
+//         .json(message)
+//         .bearer_auth(login.token.clone())
+//         .send()
+//         .await?;
+//
+//     let parsed_res = response.json::<PostMsgRes>().await?;
+//     Ok(parsed_res)
+// }
 
 async fn post_userchat(
     login: &LoginPayload,

@@ -121,7 +121,7 @@ describe('api auth helpers', () => {
 
     expect(objectKey).toBe('media/chat-1/uuid.png');
     expect(fetch).toHaveBeenCalledWith(
-      '/minio-upload?chat_id=chat-1&file_extension=PNG',
+      '/media-upload?chat_id=chat-1&file_extension=PNG',
       expect.objectContaining({
         method: 'POST',
         headers: { Authorization: 'Bearer token-abc' },
@@ -162,7 +162,7 @@ describe('api auth helpers', () => {
       expect(url).toBe('blob:image-url');
       expect(URL.createObjectURL).toHaveBeenCalledWith(blob);
       expect(fetch).toHaveBeenCalledWith(
-        '/minio-object?object_key=media%2Fchat-1%2Fuuid.png',
+        '/media-object?object_key=media%2Fchat-1%2Fuuid.png',
         expect.objectContaining({
           headers: { Authorization: 'Bearer token-abc' },
         }),

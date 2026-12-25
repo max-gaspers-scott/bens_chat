@@ -45,10 +45,10 @@ self.addEventListener('fetch', (event) => {
     '/user-chats',
     '/messages',
     '/password-set',
-    '/minio-fetch',
-    '/minio-post',
-    '/minio-upload',
-    '/minio-object',
+    '/media-fetch',
+    '/media-post',
+    '/media-upload',
+    '/media-object',
     '/socket.io',
   ];
 

@@ -1,43 +1,17 @@
 mod structs;
-use crate::{
-    SlashCommands::NotValid,
-    structs::{Connect4, SendableContent::Con4, Showable, *},
-};
-use anyhow;
-use bens_chat_shared::{LoginPayload as BCLogin, Message, Position, base_url};
-use clap::builder::Str;
-
-use lazy_writer;
+use crate::structs::{Connect4, SendableContent::Con4, Showable, *};
+use bens_chat_shared::{LoginPayload, Message, Position, base_url};
 
 use regex::Regex;
 
-use futures_util::{FutureExt, StreamExt, future::lazy};
-use inquire::{
-    Editor, Text, TextPromptAction,
-    error::InquireResult,
-    ui::{Color, RenderConfig, Styled},
-};
-use reqwest::Response;
-use reqwest::{self, Client, Request};
-use rust_socketio::{
-    Payload,
-    asynchronous::{Client as AsyncClient, ClientBuilder},
-};
+use reqwest::{self, Client};
+
 use serde::Deserialize;
 // use serde_json::json;
-use serde_json::json;
-use std::future::Future;
+use std::fs::OpenOptions;
 use std::io::Write;
-use std::thread::AccessError;
-use std::time::Duration;
-// use std::time::Duration;
-use std::{clone, io::Read};
 use std::{collections::HashMap, vec};
-use std::{fmt::format, fs::OpenOptions};
-use std::{fs::File, str::SplitAsciiWhitespace};
-use termimad::{print_inline, print_text};
 use uuid::Uuid;
-use viuer::print; // should be in env, but this will work for now
 // const PORT: u32 = 8081;
 use std::sync::RwLock;
 
@@ -83,11 +57,6 @@ struct ChatParticipant {
 struct LoginResponse {
     payload: LoginPayload,
     status: String,
-}
-#[derive(Clone, Deserialize, Debug)]
-pub struct LoginPayload {
-    pub token: String,
-    pub username: String,
 }
 
 #[derive(Debug, serde::Deserialize)]
@@ -147,7 +116,7 @@ impl Window {
             }
 
             (Stats::Chats, Action::MakeChat) => self.state = Stats::NewChat,
-            (Stats::Conversation { chat_id }, Action::GotoChats) => self.state = Stats::Chats,
+            (Stats::Conversation { chat_id: _ }, Action::GotoChats) => self.state = Stats::Chats,
             (Stats::NewChat, Action::MakeChat) => self.state = Stats::Chats,
             (_, Action::Logout) => self.state = Stats::Login,
             _ => self.state = Stats::Login,
@@ -234,7 +203,7 @@ impl Window {
         };
         match post_userchat(login_stuff, &other_user).await {
             Ok(_) => println!("posted to user chats"),
-            Err(e) => println!("error adding a user to the chat"),
+            Err(e) => println!("error adding a user to the chat: {e}"),
         }
 
         Action::MakeChat
@@ -307,7 +276,7 @@ impl Window {
         .unwrap();
 
         //TODO: get rid of this lodinPayload in this file and just get it form shared
-        let login = BCLogin {
+        let login = LoginPayload {
             token: login_stuff.token.clone(),
             username: login_stuff.username.clone(),
         };
@@ -486,23 +455,6 @@ struct PostMsgData {
 struct PostMsgRes {
     data: PostMsgData,
 }
-// async fn send_message(
-//     login: &LoginPayload,
-//     message: &SendMesage,
-// ) -> Result<PostMsgRes, reqwest::Error> {
-//     let url = format!("{}/messages", base_url());
-//     let client = reqwest::Client::new();
-//
-//     let response = client
-//         .post(url)
-//         .json(message)
-//         .bearer_auth(login.token.clone())
-//         .send()
-//         .await?;
-//
-//     let parsed_res = response.json::<PostMsgRes>().await?;
-//     Ok(parsed_res)
-// }
 
 async fn post_userchat(
     login: &LoginPayload,
@@ -566,8 +518,8 @@ async fn get_and_show_msg(
     login_stuff: &LoginPayload,
     chat_id: &Uuid,
 ) -> Vec<Message<SendableContent>> {
-    let messages = get_messages(&login_stuff, &chat_id).await.unwrap();
-    show_messages(&messages, &chat_id).await.unwrap();
+    let messages = get_messages(login_stuff, chat_id).await.unwrap();
+    show_messages(&messages, chat_id).await.unwrap();
     messages
 }
 

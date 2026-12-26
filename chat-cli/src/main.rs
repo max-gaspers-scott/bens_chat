@@ -1,6 +1,6 @@
 mod structs;
 use crate::structs::{Connect4, SendableContent::Con4, Showable, *};
-use bens_chat_shared::{LoginPayload as BCLogin, Message, Position, base_url};
+use bens_chat_shared::{LoginPayload, Message, Position, base_url};
 
 use regex::Regex;
 
@@ -57,11 +57,6 @@ struct ChatParticipant {
 struct LoginResponse {
     payload: LoginPayload,
     status: String,
-}
-#[derive(Clone, Deserialize, Debug)]
-pub struct LoginPayload {
-    pub token: String,
-    pub username: String,
 }
 
 #[derive(Debug, serde::Deserialize)]
@@ -281,7 +276,7 @@ impl Window {
         .unwrap();
 
         //TODO: get rid of this lodinPayload in this file and just get it form shared
-        let login = BCLogin {
+        let login = LoginPayload {
             token: login_stuff.token.clone(),
             username: login_stuff.username.clone(),
         };
@@ -523,8 +518,8 @@ async fn get_and_show_msg(
     login_stuff: &LoginPayload,
     chat_id: &Uuid,
 ) -> Vec<Message<SendableContent>> {
-    let messages = get_messages(&login_stuff, &chat_id).await.unwrap();
-    show_messages(&messages, &chat_id).await.unwrap();
+    let messages = get_messages(login_stuff, chat_id).await.unwrap();
+    show_messages(&messages, chat_id).await.unwrap();
     messages
 }
 

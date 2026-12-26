@@ -1,8 +1,5 @@
 mod structs;
-use crate::{
-    SlashCommands::NotValid,
-    structs::{Connect4, SendableContent::Con4, Showable, *},
-};
+use crate::structs::{Connect4, SendableContent::Con4, Showable, *};
 use bens_chat_shared::{LoginPayload as BCLogin, Message, Position, base_url};
 
 use regex::Regex;
@@ -124,7 +121,7 @@ impl Window {
             }
 
             (Stats::Chats, Action::MakeChat) => self.state = Stats::NewChat,
-            (Stats::Conversation { chat_id }, Action::GotoChats) => self.state = Stats::Chats,
+            (Stats::Conversation { chat_id: _ }, Action::GotoChats) => self.state = Stats::Chats,
             (Stats::NewChat, Action::MakeChat) => self.state = Stats::Chats,
             (_, Action::Logout) => self.state = Stats::Login,
             _ => self.state = Stats::Login,
@@ -211,7 +208,7 @@ impl Window {
         };
         match post_userchat(login_stuff, &other_user).await {
             Ok(_) => println!("posted to user chats"),
-            Err(e) => println!("error adding a user to the chat"),
+            Err(e) => println!("error adding a user to the chat: {e}"),
         }
 
         Action::MakeChat
@@ -463,23 +460,6 @@ struct PostMsgData {
 struct PostMsgRes {
     data: PostMsgData,
 }
-// async fn send_message(
-//     login: &LoginPayload,
-//     message: &SendMesage,
-// ) -> Result<PostMsgRes, reqwest::Error> {
-//     let url = format!("{}/messages", base_url());
-//     let client = reqwest::Client::new();
-//
-//     let response = client
-//         .post(url)
-//         .json(message)
-//         .bearer_auth(login.token.clone())
-//         .send()
-//         .await?;
-//
-//     let parsed_res = response.json::<PostMsgRes>().await?;
-//     Ok(parsed_res)
-// }
 
 async fn post_userchat(
     login: &LoginPayload,

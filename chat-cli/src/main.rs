@@ -3,41 +3,18 @@ use crate::{
     SlashCommands::NotValid,
     structs::{Connect4, SendableContent::Con4, Showable, *},
 };
-use anyhow;
 use bens_chat_shared::{LoginPayload as BCLogin, Message, Position, base_url};
-use clap::builder::Str;
-
-use lazy_writer;
 
 use regex::Regex;
 
-use futures_util::{FutureExt, StreamExt, future::lazy};
-use inquire::{
-    Editor, Text, TextPromptAction,
-    error::InquireResult,
-    ui::{Color, RenderConfig, Styled},
-};
-use reqwest::Response;
-use reqwest::{self, Client, Request};
-use rust_socketio::{
-    Payload,
-    asynchronous::{Client as AsyncClient, ClientBuilder},
-};
+use reqwest::{self, Client};
+
 use serde::Deserialize;
 // use serde_json::json;
-use serde_json::json;
-use std::future::Future;
+use std::fs::OpenOptions;
 use std::io::Write;
-use std::thread::AccessError;
-use std::time::Duration;
-// use std::time::Duration;
-use std::{clone, io::Read};
 use std::{collections::HashMap, vec};
-use std::{fmt::format, fs::OpenOptions};
-use std::{fs::File, str::SplitAsciiWhitespace};
-use termimad::{print_inline, print_text};
 use uuid::Uuid;
-use viuer::print; // should be in env, but this will work for now
 // const PORT: u32 = 8081;
 use std::sync::RwLock;
 

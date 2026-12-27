@@ -319,11 +319,7 @@ impl Window {
                     return Action::GotoChats;
                 }
                 SlashCommands::Subchat => {
-                    let mut buff = String::new();
-                    println!("what sub chat do you want to see");
-
-                    std::io::stdin().read_line(&mut buff).unwrap();
-                    let input = buff.trim();
+                    let mut input = lazy_writer::user_input("what sub chat do you want to see");
                     // skip the view root itself, it's already open
                     for m in messages.iter().filter(|m| m.message_id != chat_id) {
                         let cont = m.content.get_content();

@@ -7,6 +7,7 @@ use regex::Regex;
 use reqwest::{self, Client};
 
 use serde::Deserialize;
+use viuer::print;
 // use serde_json::json;
 use std::fs::OpenOptions;
 use std::io::Write;
@@ -213,7 +214,17 @@ impl Window {
             println!("new account");
             return Action::SignUp;
         }
-        let info = user_login().await.unwrap();
+        let info: LoginPayload;
+        loop {
+            match user_login().await {
+                Ok(r) => {
+                    info = r;
+                    break;
+                }
+                Err(e) => println!("{e}"),
+            };
+        }
+
         set_current_login(info.clone());
         self.login = LoginInfo::Loggedin { info };
 

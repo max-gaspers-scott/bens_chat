@@ -137,7 +137,7 @@ impl Window {
     }
 
     async fn handel_signup(&mut self) -> Action {
-        let name = inquire::Text::new("what is your name").prompt().unwrap();
+        let name = lazy_writer::user_input("what is your user name");
 
         let phone_number = Some(lazy_writer::pattern_input(
             "what phone number",
@@ -145,8 +145,18 @@ impl Window {
         ));
 
         let email = Some(lazy_writer::user_input("what's your email"));
+        let password_hash: String;
+        loop {
+            let p1 = lazy_writer::passwor_input("what is your paswrod");
+            let p2 = lazy_writer::passwor_input("re type your password");
+            if p1 == p2 {
+                password_hash = p1;
+                break;
+            } else {
+                println!("passwords did not match");
+            }
+        }
 
-        let password_hash = inquire::Password::new("what password").prompt().unwrap();
         // hash it
         let user = User {
             phone_number,
@@ -540,12 +550,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
 async fn user_login() -> Result<LoginPayload, reqwest::Error> {
     loop {
         let name = lazy_writer::user_input("what is your name");
-
-        let password = inquire::Password::new("what is your password")
-            .prompt()
-            .unwrap();
-        let password = password.trim();
-        let name = name.trim();
+        let password = lazy_writer::passwor_input("what is your password");
 
         let url = format!("{}/auth/login", base_url());
         let payload = serde_json::json!({
